@@ -1,0 +1,377 @@
+import express from 'express';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { WebSocketServer, WebSocket } from 'ws';
+import { getDbInfo, initDb, loadState, saveState } from './db.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const DIST_DIR = path.join(ROOT_DIR, 'dist');
+
+const PORT = Number(process.env.PORT) || 3000;
+
+function checkFfmpegAvailable() {
+  try {
+    const res = spawnSync('ffmpeg', ['-version'], {
+      stdio: 'ignore',
+      timeout: 3000
+    });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function getLanUrls(port) {
+  const urls = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        urls.push(`http://${net.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+const ffmpegAvailable = checkFfmpegAvailable();
+
+const app = express();
+app.use(express.json({ limit: '15mb' }));
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, db: getDbInfo() });
+});
+
+app.get('/api/capabilities', (_req, res) => {
+  res.json({
+    ffmpegAvailable,
+    lanUrls: getLanUrls(PORT),
+    port: PORT,
+    db: getDbInfo()
+  });
+});
+
+app.get('/api/state', async (_req, res) => {
+  try {
+    const state = await loadState();
+    res.json({ ok: true, db: getDbInfo(), ...state });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to load state'
+    });
+  }
+});
+
+app.put('/api/state', async (req, res) => {
+  try {
+    const saved = await saveState(req.body);
+    res.json({ ok: true, db: getDbInfo(), ...saved });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to save state'
+    });
+  }
+});
+
+// Serve built frontend if present
+app.use(express.static(DIST_DIR));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+    return next();
+  }
+  res.sendFile(path.join(DIST_DIR, 'index.html'), (err) => {
+    if (err) {
+      res.status(200).send(
+        'Sports Cam Pro server running. Run `npm run build` or open Vite dev server at http://localhost:5173.'
+      );
+    }
+  });
+});
+
+const server = http.createServer(app);
+
+// WebRTC Signaling Rooms
+// roomId -> { broadcaster: WebSocket | null, viewers: Map<string, WebSocket>, meta: any }
+const rooms = new Map();
+
+function getOrCreateRoom(roomId) {
+  let room = rooms.get(roomId);
+  if (!room) {
+    room = { broadcaster: null, viewers: new Map(), meta: null };
+    rooms.set(roomId, room);
+  }
+  return room;
+}
+
+function safeSend(ws, data) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(data));
+  }
+}
+
+function broadcastViewerCount(roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  const count = room.viewers.size;
+  safeSend(room.broadcaster, { type: 'viewer-count', count });
+  for (const viewerWs of room.viewers.values()) {
+    safeSend(viewerWs, { type: 'viewer-count', count });
+  }
+}
+
+const wssSignal = new WebSocketServer({ noServer: true });
+const wssRtmp = new WebSocketServer({ noServer: true });
+
+wssSignal.on('connection', (ws) => {
+  let currentRoomId = null;
+  let role = null;
+  let peerId = null;
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+
+    switch (msg.type) {
+      case 'broadcaster-join': {
+        currentRoomId = String(msg.roomId || 'live').slice(0, 48);
+        role = 'broadcaster';
+        const room = getOrCreateRoom(currentRoomId);
+        room.broadcaster = ws;
+        room.meta = msg.meta || null;
+        safeSend(ws, { type: 'room-ready', roomId: currentRoomId, viewerCount: room.viewers.size });
+        // Ask existing waiting viewers to reconnect
+        for (const [vid, vws] of room.viewers.entries()) {
+          safeSend(ws, { type: 'viewer-joined', viewerId: vid });
+          safeSend(vws, { type: 'broadcaster-online', meta: room.meta });
+        }
+        break;
+      }
+
+      case 'viewer-join': {
+        currentRoomId = String(msg.roomId || 'live').slice(0, 48);
+        role = 'viewer';
+        peerId = msg.viewerId || `v-${Math.random().toString(36).slice(2, 10)}`;
+        const room = getOrCreateRoom(currentRoomId);
+        room.viewers.set(peerId, ws);
+        safeSend(ws, {
+          type: 'joined-as-viewer',
+          viewerId: peerId,
+          broadcasterOnline: Boolean(room.broadcaster && room.broadcaster.readyState === WebSocket.OPEN),
+          meta: room.meta
+        });
+        if (room.broadcaster && room.broadcaster.readyState === WebSocket.OPEN) {
+          safeSend(room.broadcaster, { type: 'viewer-joined', viewerId: peerId });
+        }
+        broadcastViewerCount(currentRoomId);
+        break;
+      }
+
+      case 'offer': {
+        const room = rooms.get(currentRoomId);
+        if (!room) return;
+        const targetWs = room.viewers.get(msg.viewerId);
+        safeSend(targetWs, { type: 'offer', sdp: msg.sdp, viewerId: msg.viewerId });
+        break;
+      }
+
+      case 'answer': {
+        const room = rooms.get(currentRoomId);
+        if (!room || !room.broadcaster) return;
+        safeSend(room.broadcaster, { type: 'answer', sdp: msg.sdp, viewerId: peerId });
+        break;
+      }
+
+      case 'ice-candidate': {
+        const room = rooms.get(currentRoomId);
+        if (!room) return;
+        if (role === 'broadcaster' && msg.viewerId) {
+          const targetWs = room.viewers.get(msg.viewerId);
+          safeSend(targetWs, { type: 'ice-candidate', candidate: msg.candidate, from: 'broadcaster' });
+        } else if (role === 'viewer' && room.broadcaster) {
+          safeSend(room.broadcaster, {
+            type: 'ice-candidate',
+            candidate: msg.candidate,
+            viewerId: peerId,
+            from: 'viewer'
+          });
+        }
+        break;
+      }
+
+      case 'meta-update': {
+        const room = rooms.get(currentRoomId);
+        if (!room || role !== 'broadcaster') return;
+        room.meta = msg.meta;
+        for (const vws of room.viewers.values()) {
+          safeSend(vws, { type: 'meta-update', meta: msg.meta });
+        }
+        break;
+      }
+
+      case 'broadcaster-stop': {
+        const room = rooms.get(currentRoomId);
+        if (!room || role !== 'broadcaster') return;
+        room.broadcaster = null;
+        for (const vws of room.viewers.values()) {
+          safeSend(vws, { type: 'broadcaster-offline' });
+        }
+        break;
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    if (!currentRoomId) return;
+    const room = rooms.get(currentRoomId);
+    if (!room) return;
+
+    if (role === 'broadcaster' && room.broadcaster === ws) {
+      room.broadcaster = null;
+      for (const vws of room.viewers.values()) {
+        safeSend(vws, { type: 'broadcaster-offline' });
+      }
+    } else if (role === 'viewer' && peerId) {
+      room.viewers.delete(peerId);
+      if (room.broadcaster) {
+        safeSend(room.broadcaster, { type: 'viewer-left', viewerId: peerId });
+      }
+      broadcastViewerCount(currentRoomId);
+    }
+
+    if (!room.broadcaster && room.viewers.size === 0) {
+      rooms.delete(currentRoomId);
+    }
+  });
+});
+
+// Optional RTMP push via FFmpeg
+wssRtmp.on('connection', (ws) => {
+  let ffmpegProc = null;
+
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) {
+      let msg;
+      try {
+        msg = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+      if (msg.type === 'start-rtmp') {
+        if (!ffmpegAvailable) {
+          safeSend(ws, {
+            type: 'rtmp-error',
+            error: 'FFmpeg not found on server PATH. Install FFmpeg to push to YouTube/Facebook/Twitch RTMP.'
+          });
+          return;
+        }
+        const rtmpUrl = String(msg.rtmpUrl || '').trim();
+        if (!rtmpUrl.startsWith('rtmp://') && !rtmpUrl.startsWith('rtmps://')) {
+          safeSend(ws, { type: 'rtmp-error', error: 'RTMP URL must start with rtmp:// or rtmps://' });
+          return;
+        }
+
+        const args = [
+          '-f', 'webm',
+          '-i', 'pipe:0',
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-tune', 'zerolatency',
+          '-pix_fmt', 'yuv420p',
+          '-g', '60',
+          '-b:v', '3000k',
+          '-c:a', 'aac',
+          '-ar', '44100',
+          '-b:a', '128k',
+          '-f', 'flv',
+          rtmpUrl
+        ];
+
+        ffmpegProc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+        safeSend(ws, { type: 'rtmp-started' });
+
+        ffmpegProc.stderr.on('data', (chunk) => {
+          const text = chunk.toString();
+          if (text.toLowerCase().includes('error') || text.toLowerCase().includes('failed')) {
+            safeSend(ws, { type: 'rtmp-log', text: text.slice(-300) });
+          }
+        });
+
+        ffmpegProc.on('close', (code) => {
+          safeSend(ws, { type: 'rtmp-stopped', code });
+          ffmpegProc = null;
+        });
+
+        ffmpegProc.on('error', (err) => {
+          safeSend(ws, { type: 'rtmp-error', error: err.message });
+          ffmpegProc = null;
+        });
+      } else if (msg.type === 'stop-rtmp') {
+        if (ffmpegProc) {
+          try {
+            ffmpegProc.stdin.end();
+            ffmpegProc.kill('SIGINT');
+          } catch {
+            // ignore
+          }
+          ffmpegProc = null;
+        }
+      }
+      return;
+    }
+
+    if (ffmpegProc && ffmpegProc.stdin && ffmpegProc.stdin.writable) {
+      ffmpegProc.stdin.write(data);
+    }
+  });
+
+  ws.on('close', () => {
+    if (ffmpegProc) {
+      try {
+        ffmpegProc.stdin.end();
+        ffmpegProc.kill('SIGINT');
+      } catch {
+        // ignore
+      }
+      ffmpegProc = null;
+    }
+  });
+});
+
+server.on('upgrade', (request, socket, head) => {
+  const { pathname } = new URL(request.url || '/', `http://${request.headers.host}`);
+  if (pathname === '/ws/signal') {
+    wssSignal.handleUpgrade(request, socket, head, (ws) => {
+      wssSignal.emit('connection', ws, request);
+    });
+  } else if (pathname === '/ws/rtmp') {
+    wssRtmp.handleUpgrade(request, socket, head, (ws) => {
+      wssRtmp.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy();
+  }
+});
+
+initDb()
+  .catch((err) => {
+    console.error('Database init warning:', err);
+  })
+  .finally(() => {
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`Sports Cam Pro server listening on http://localhost:${PORT}`);
+      console.log(`FFmpeg available for RTMP push: ${ffmpegAvailable}`);
+      console.log(`Database mode: ${getDbInfo().mode}`);
+    });
+  });

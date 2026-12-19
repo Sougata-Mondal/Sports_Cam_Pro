@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cricket-cam-pro
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cricket-cam-db
+          property: connectionString
+
+databases:
+  - name: cricket-cam-db
+    plan: free

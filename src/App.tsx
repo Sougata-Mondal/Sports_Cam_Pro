@@ -1,0 +1,927 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Camera,
+  Circle,
+  Database,
+  Download,
+  Keyboard,
+  Maximize2,
+  Mic,
+  MicOff,
+  Palette,
+  Radio,
+  Shield,
+  Sliders,
+  Square,
+  Trophy,
+  Video
+} from 'lucide-react';
+import {
+  createDefaultVisualConfig,
+  createMatchFromTeams
+} from './presets/cricketDefaults';
+import {
+  CricketMatchState,
+  CricketTournament,
+  InningsSnapshot,
+  OverlayConfig,
+  ScoreboardVisualConfig,
+  TournamentMatchRecord
+} from './types/cricket';
+import { useCameraRecorder } from './hooks/useCameraRecorder';
+import { useLiveBroadcast } from './hooks/useLiveBroadcast';
+import { formatClock, formatOvers } from './utils/canvasScoreboard';
+import { TournamentManagerPanel } from './components/TournamentManagerPanel';
+import { CricketScoringPanel } from './components/CricketScoringPanel';
+import { ScoreboardDesignPanel } from './components/ScoreboardDesignPanel';
+import { OverlaysAndBroadcastPanel } from './components/OverlaysAndBroadcastPanel';
+import { CameraAndClipsPanel } from './components/CameraAndClipsPanel';
+import { MyTournamentsSection } from './components/MyTournamentsSection';
+import { ViewerPage } from './components/ViewerPage';
+
+type StudioTab = 'tournament' | 'scoring' | 'design' | 'live' | 'camera';
+type AppView = 'studio' | 'my-tournaments';
+
+const STORAGE_TOURNAMENTS = 'cricket_cam_tournaments_v2';
+const STORAGE_ACTIVE_TOUR = 'cricket_cam_active_tour_v2';
+const STORAGE_MATCH = 'cricket_cam_active_match_v2';
+const STORAGE_VISUAL = 'cricket_cam_visual_v2';
+
+function clearLegacyStorageOnce() {
+  try {
+    localStorage.removeItem('cricket_cam_tournaments_v1');
+    localStorage.removeItem('cricket_cam_active_tour_v1');
+    localStorage.removeItem('cricket_cam_active_match_v1');
+    localStorage.removeItem('cricket_cam_visual_v1');
+    localStorage.removeItem('sports_cam_pro_scoreboard_v1');
+  } catch {
+    // ignore
+  }
+}
+
+function loadInitialTournaments(): CricketTournament[] {
+  clearLegacyStorageOnce();
+  try {
+    const raw = localStorage.getItem(STORAGE_TOURNAMENTS);
+    if (raw) {
+      const parsed = JSON.parse(raw) as CricketTournament[];
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function loadInitialVisual(): ScoreboardVisualConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_VISUAL);
+    if (raw) return JSON.parse(raw) as ScoreboardVisualConfig;
+  } catch {
+    // ignore
+  }
+  return createDefaultVisualConfig();
+}
+
+export function App() {
+  const params = new URLSearchParams(window.location.search);
+  const watchRoom = params.get('watch');
+  if (watchRoom) {
+    return <ViewerPage roomId={watchRoom} />;
+  }
+  return <CricketBroadcastStudio />;
+}
+
+const CricketBroadcastStudio: React.FC = () => {
+  const [tournaments, setTournaments] = useState<CricketTournament[]>(loadInitialTournaments);
+  const [activeTournamentId, setActiveTournamentId] = useState<string>(() => {
+    const saved = localStorage.getItem(STORAGE_ACTIVE_TOUR);
+    return saved || '';
+  });
+
+  const activeTournament = useMemo(
+    () => tournaments.find((t) => t.id === activeTournamentId) || tournaments[0] || null,
+    [tournaments, activeTournamentId]
+  );
+
+  const [match, setMatch] = useState<CricketMatchState | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_MATCH);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CricketMatchState | null;
+        if (parsed && parsed.innings && parsed.teamAId && parsed.teamBId) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
+  const [visual, setVisual] = useState<ScoreboardVisualConfig>(loadInitialVisual);
+  const [overlay, setOverlay] = useState<OverlayConfig>({
+    showLiveBadge: true,
+    liveBadgeText: 'LIVE',
+    showViewerCount: true,
+    showTicker: false,
+    tickerText: '',
+    showLowerThird: false,
+    lowerThirdTitle: '',
+    lowerThirdSubtitle: '',
+    watermarkText: '',
+    showSquadCard: 'none',
+    activeBanner: null
+  });
+  const [activeTab, setActiveTab] = useState<StudioTab>('tournament');
+  const [activeView, setActiveView] = useState<AppView>('studio');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [dbMode, setDbMode] = useState<'postgres' | 'local-file' | 'offline'>('offline');
+  const [dbSyncing, setDbSyncing] = useState(false);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
+  const dbHydratedRef = useRef(false);
+  const skipNextDbSaveRef = useRef(false);
+
+  const teamA = useMemo(() => {
+    if (!activeTournament || !match) return null;
+    return activeTournament.teams.find((t) => t.id === match.teamAId) || null;
+  }, [activeTournament, match]);
+
+  const teamB = useMemo(() => {
+    if (!activeTournament || !match) return null;
+    return activeTournament.teams.find((t) => t.id === match.teamBId) || null;
+  }, [activeTournament, match]);
+
+  const batTeam =
+    match && teamA && teamB
+      ? match.innings.battingTeamId === teamA.id
+        ? teamA
+        : teamB
+      : null;
+  const bowlTeam =
+    match && teamA && teamB
+      ? match.innings.bowlingTeamId === teamA.id
+        ? teamA
+        : teamB
+      : null;
+
+  // Initial hydration from backend database (/api/state)
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/state')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.db?.mode) {
+          setDbMode(data.db.mode);
+        }
+        const serverTours = Array.isArray(data?.tournaments) ? data.tournaments : [];
+        const serverMatch = data?.activeMatch || null;
+        if (serverTours.length > 0 || serverMatch) {
+          skipNextDbSaveRef.current = true;
+          setTournaments(serverTours);
+          setActiveTournamentId(data.activeTournamentId || serverTours[0]?.id || '');
+          setMatch(serverMatch);
+          if (data.visual) setVisual(data.visual);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDbMode('offline');
+      })
+      .finally(() => {
+        if (!cancelled) dbHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist state in localStorage + sync to backend DB
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_TOURNAMENTS, JSON.stringify(tournaments));
+      localStorage.setItem(STORAGE_ACTIVE_TOUR, activeTournament?.id || '');
+      if (match) {
+        localStorage.setItem(STORAGE_MATCH, JSON.stringify(match));
+      } else {
+        localStorage.removeItem(STORAGE_MATCH);
+      }
+      localStorage.setItem(STORAGE_VISUAL, JSON.stringify(visual));
+    } catch {
+      // ignore storage quota errors
+    }
+
+    if (!dbHydratedRef.current) return;
+    if (skipNextDbSaveRef.current) {
+      skipNextDbSaveRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setDbSyncing(true);
+      fetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tournaments,
+          activeTournamentId: activeTournament?.id || '',
+          activeMatch: match,
+          visual
+        })
+      })
+        .then((r) => r.json())
+        .then((res) => {
+          if (res?.db?.mode) setDbMode(res.db.mode);
+        })
+        .catch(() => {})
+        .finally(() => setDbSyncing(false));
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [tournaments, activeTournament?.id, match, visual]);
+
+  // Keep match tournament metadata synced or clear match if teams were deleted
+  useEffect(() => {
+    if (!match) return;
+    if (!activeTournament || !teamA || !teamB) {
+      setMatch(null);
+      return;
+    }
+    if (match.tournamentId === activeTournament.id && match.tournamentName !== activeTournament.name) {
+      setMatch((prev) => (prev ? { ...prev, tournamentName: activeTournament.name } : null));
+    }
+  }, [activeTournament, match, teamA, teamB]);
+
+  const getOutputStreamProxyRef = useRef<() => MediaStream | null>(() => null);
+
+  const {
+    broadcastState,
+    lanUrls,
+    setRoomId,
+    startWebRTCBroadcast,
+    stopWebRTCBroadcast,
+    startRtmpBroadcast,
+    stopRtmpBroadcast
+  } = useLiveBroadcast(() => getOutputStreamProxyRef.current(), match, teamA, teamB);
+
+  const {
+    canvasRef,
+    settings,
+    setSettings,
+    videoDevices,
+    audioDevices,
+    cameraError,
+    audioLevel,
+    isRecording,
+    recordingSeconds,
+    clips,
+    scoreboardBoundsRef,
+    startCamera,
+    startScreenShare,
+    loadVideoFile,
+    useDemoMode,
+    startRecording,
+    stopRecording,
+    deleteClip,
+    getOutputStream,
+    triggerSfx
+  } = useCameraRecorder(
+    match,
+    teamA,
+    teamB,
+    visual,
+    overlay,
+    broadcastState.isLiveWebRTC,
+    broadcastState.viewerCount
+  );
+
+  useEffect(() => {
+    getOutputStreamProxyRef.current = getOutputStream;
+  }, [getOutputStream]);
+
+  const triggerBanner = useCallback(
+    (
+      text: string,
+      subtext: string,
+      color: string,
+      variant: 'scorecard-swipe' | 'top' = 'top'
+    ) => {
+      const now = Date.now();
+      setOverlay((prev) => ({
+        ...prev,
+        activeBanner: {
+          id: now,
+          text,
+          subtext,
+          accentColor: color,
+          startedAt: now,
+          expiresAt: now + 3400,
+          variant
+        }
+      }));
+    },
+    []
+  );
+
+  const updateActiveMatch = useCallback(
+    (updater: (prev: CricketMatchState) => CricketMatchState) => {
+      setMatch((prev) => (prev ? updater(prev) : null));
+    },
+    []
+  );
+
+  const quickBall = useCallback(
+    (runs: number, isWicket = false) => {
+      if (!match || !batTeam || !bowlTeam) return;
+      setMatch((prev) => {
+        if (!prev) return null;
+        const inn = prev.innings;
+        const strikerId = inn.strikerId;
+        const nonStrikerId = inn.nonStrikerId;
+        const bowlerId = inn.bowlerId;
+
+        const curBatter = inn.batterStats[strikerId] || {
+          playerId: strikerId,
+          runs: 0,
+          balls: 0,
+          fours: 0,
+          sixes: 0,
+          isOut: false
+        };
+        const curBowler = inn.bowlerStats[bowlerId] || {
+          playerId: bowlerId,
+          balls: 0,
+          runs: 0,
+          wickets: 0,
+          maidens: 0
+        };
+
+        const nextLegalBalls = inn.legalBalls + 1;
+        const overCompleted = nextLegalBalls > 0 && nextLegalBalls % 6 === 0;
+        let nextStriker = strikerId;
+        let nextNonStriker = nonStrikerId;
+        if (runs % 2 === 1) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+        if (overCompleted) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+
+        if (isWicket) {
+          const nextBat = batTeam.players.find(
+            (p) => p.id !== strikerId && p.id !== nonStrikerId && !inn.batterStats[p.id]?.isOut
+          );
+          if (nextBat) nextStriker = nextBat.id;
+        }
+
+        const label = isWicket ? 'W' : String(runs);
+        return {
+          ...prev,
+          innings: {
+            ...inn,
+            runs: inn.runs + runs,
+            wickets: Math.min(10, inn.wickets + (isWicket ? 1 : 0)),
+            legalBalls: nextLegalBalls,
+            strikerId: nextStriker,
+            nonStrikerId: nextNonStriker,
+            recentBalls: [...inn.recentBalls.slice(-17), label],
+            batterStats: {
+              ...inn.batterStats,
+              [strikerId]: {
+                ...curBatter,
+                runs: curBatter.runs + runs,
+                balls: curBatter.balls + 1,
+                fours: curBatter.fours + (runs === 4 ? 1 : 0),
+                sixes: curBatter.sixes + (runs === 6 ? 1 : 0),
+                isOut: isWicket ? true : curBatter.isOut
+              }
+            },
+            bowlerStats: {
+              ...inn.bowlerStats,
+              [bowlerId]: {
+                ...curBowler,
+                balls: curBowler.balls + 1,
+                runs: curBowler.runs + runs,
+                wickets: curBowler.wickets + (isWicket ? 1 : 0)
+              }
+            },
+            history: [
+              ...inn.history,
+              {
+                label,
+                runsToTeam: runs,
+                runsToBatter: runs,
+                runsToBowler: runs,
+                isLegalBall: true,
+                isWicket,
+                strikerId,
+                nonStrikerId,
+                bowlerId,
+                wasFour: runs === 4,
+                wasSix: runs === 6
+              }
+            ]
+          }
+        };
+      });
+
+      if (isWicket) {
+        triggerBanner('WICKET!', `${bowlTeam.name} breakthrough!`, '#dc2626', 'scorecard-swipe');
+      } else if (runs === 6) {
+        triggerBanner('MAXIMUM SIX!', 'Massive hit!', '#16a34a', 'scorecard-swipe');
+      } else if (runs === 4) {
+        triggerBanner('FOUR RUNS!', 'Crisp boundary!', '#0284c7', 'scorecard-swipe');
+      }
+    },
+    [match, batTeam, bowlTeam, triggerBanner]
+  );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === '0') quickBall(0);
+      else if (e.key === '1') quickBall(1);
+      else if (e.key === '2') quickBall(2);
+      else if (e.key === '4') quickBall(4);
+      else if (e.key === '6') quickBall(6);
+      else if (e.key.toLowerCase() === 'w') quickBall(0, true);
+      else if (e.key.toLowerCase() === 'r') {
+        if (isRecording) stopRecording();
+        else startRecording();
+      } else if (e.key.toLowerCase() === 'h') {
+        setVisual((p) => ({ ...p, showScoreboard: !p.showScoreboard }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isRecording, quickBall, startRecording, stopRecording]);
+
+  // Drag scoreboard on canvas
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const bounds = scoreboardBoundsRef.current;
+    if (!canvas || !bounds) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+    if (
+      cx >= bounds.x &&
+      cx <= bounds.x + bounds.width &&
+      cy >= bounds.y &&
+      cy <= bounds.y + bounds.height
+    ) {
+      draggingRef.current = { offsetX: cx - bounds.x, offsetY: cy - bounds.y };
+      canvas.setPointerCapture(e.pointerId);
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!draggingRef.current || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+
+    const nx = Math.max(0, Math.min(0.95, (cx - draggingRef.current.offsetX) / canvas.width));
+    const ny = Math.max(0, Math.min(0.95, (cy - draggingRef.current.offsetY) / canvas.height));
+
+    setVisual((p) => ({ ...p, position: 'custom', customX: nx, customY: ny }));
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (draggingRef.current && canvasRef.current) {
+      draggingRef.current = null;
+      try {
+        canvasRef.current.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const takeSnapshot = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cricket-cam-${Date.now()}.png`;
+    a.click();
+  };
+
+  const toggleFullscreen = () => {
+    if (!stageRef.current) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else {
+      stageRef.current.requestFullscreen().catch(() => {});
+    }
+  };
+
+  const handleClearAllData = () => {
+    setTournaments([]);
+    setActiveTournamentId('');
+    setMatch(null);
+    try {
+      localStorage.removeItem(STORAGE_TOURNAMENTS);
+      localStorage.removeItem(STORAGE_ACTIVE_TOUR);
+      localStorage.removeItem(STORAGE_MATCH);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleFinishMatch = (winnerTeamId: string | undefined, resultText: string) => {
+    if (!match || !activeTournament || !teamA || !teamB) return;
+
+    const currentSnap: InningsSnapshot = {
+      battingTeamId: match.innings.battingTeamId,
+      bowlingTeamId: match.innings.bowlingTeamId,
+      runs: match.innings.runs,
+      wickets: match.innings.wickets,
+      legalBalls: match.innings.legalBalls,
+      batterStats: match.innings.batterStats,
+      bowlerStats: match.innings.bowlerStats
+    };
+
+    const record: TournamentMatchRecord = {
+      id: match.id,
+      tournamentId: activeTournament.id,
+      matchStage: match.matchStage,
+      venue: match.venue,
+      maxOvers: match.maxOvers,
+      teamAId: teamA.id,
+      teamBId: teamB.id,
+      teamAName: teamA.name,
+      teamBName: teamB.name,
+      teamAShort: teamA.shortName,
+      teamBShort: teamB.shortName,
+      innings1: match.firstInnings ? match.firstInnings : currentSnap,
+      innings2: match.firstInnings ? currentSnap : undefined,
+      winnerTeamId,
+      resultText,
+      completedAt: new Date().toISOString()
+    };
+
+    setTournaments((prev) =>
+      prev.map((t) =>
+        t.id === activeTournament.id
+          ? {
+              ...t,
+              matches: [...(t.matches || []).filter((m) => m.id !== record.id), record]
+            }
+          : t
+      )
+    );
+    setMatch(null);
+    setActiveView('my-tournaments');
+    triggerBanner('MATCH SAVED', resultText, '#16a34a');
+  };
+
+  const handleDeleteMatchRecord = (tournamentId: string, matchId: string) => {
+    setTournaments((prev) =>
+      prev.map((t) =>
+        t.id === tournamentId
+          ? { ...t, matches: (t.matches || []).filter((m) => m.id !== matchId) }
+          : t
+      )
+    );
+  };
+
+  return (
+    <div className="studio-shell">
+      <header className="studio-topbar">
+        <div className="brand-block">
+          <div className="brand-icon">
+            <Video size={18} />
+          </div>
+          <div>
+            <div className="brand-title">CRICKET CAM PRO</div>
+            <div className="brand-sub">Live Tournament Broadcast & Scoreboard Studio</div>
+          </div>
+          <div className="view-switcher">
+            <button
+              className={`view-pill ${activeView === 'studio' ? 'view-pill-active' : ''}`}
+              onClick={() => setActiveView('studio')}
+            >
+              <Video size={14} /> Live Studio
+            </button>
+            <button
+              className={`view-pill ${activeView === 'my-tournaments' ? 'view-pill-active' : ''}`}
+              onClick={() => setActiveView('my-tournaments')}
+            >
+              <BarChart3 size={14} /> My Tournaments ({tournaments.length})
+            </button>
+          </div>
+          {activeTournament && <span className="sport-badge">{activeTournament.name}</span>}
+        </div>
+
+        <div className="topbar-actions">
+          <span
+            className={`status-pill ${
+              dbMode === 'postgres' ? 'status-ok' : 'status-warn'
+            }`}
+            title={
+              dbMode === 'postgres'
+                ? 'Connected to PostgreSQL Cloud Database'
+                : 'Using local file store (set DATABASE_URL for Cloud Postgres)'
+            }
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            <Database size={11} />
+            {dbSyncing
+              ? 'Saving...'
+              : dbMode === 'postgres'
+              ? 'Cloud DB'
+              : dbMode === 'local-file'
+              ? 'Local DB'
+              : 'Offline'}
+          </span>
+          <button
+            className={`btn btn-sm ${settings.micEnabled ? 'btn-secondary' : 'btn-danger'}`}
+            onClick={() => setSettings((p) => ({ ...p, micEnabled: !p.micEnabled }))}
+          >
+            {settings.micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
+            {settings.micEnabled ? 'Mic On' : 'Muted'}
+          </button>
+
+          <button
+            className={`btn btn-sm ${isRecording ? 'btn-danger' : 'btn-secondary'}`}
+            onClick={isRecording ? stopRecording : startRecording}
+          >
+            {isRecording ? <Square size={14} /> : <Circle size={14} className="rec-dot" />}
+            {isRecording ? `Stop (${formatClock(recordingSeconds)})` : 'Record'}
+          </button>
+
+          <button
+            className={`btn btn-sm ${broadcastState.isLiveWebRTC ? 'btn-danger' : 'btn-primary'}`}
+            onClick={() =>
+              broadcastState.isLiveWebRTC ? stopWebRTCBroadcast() : startWebRTCBroadcast()
+            }
+          >
+            <Radio size={15} />
+            {broadcastState.isLiveWebRTC ? `Live (${broadcastState.viewerCount})` : 'Go Live'}
+          </button>
+
+          <button className="btn btn-ghost btn-sm" onClick={takeSnapshot} title="Save PNG Snapshot">
+            <Camera size={15} />
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={toggleFullscreen} title="Fullscreen Preview">
+            <Maximize2 size={15} />
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={() => setShowHotkeys((s) => !s)}
+            title="Keyboard Shortcuts"
+          >
+            <Keyboard size={15} />
+          </button>
+        </div>
+      </header>
+
+      {showHotkeys && (
+        <div className="hotkey-bar">
+          <span><strong>0 / 1 / 2 / 4 / 6</strong> : Score Runs</span>
+          <span><strong>W</strong> : Wicket</span>
+          <span><strong>R</strong> : Record / Stop</span>
+          <span><strong>H</strong> : Hide/Show Scoreboard</span>
+          <span><strong>Tip</strong> : Drag scoreboard directly on video!</span>
+        </div>
+      )}
+
+      {cameraError && (
+        <div className="alert-banner">
+          <span>{cameraError}</span>
+          <button className="btn btn-secondary btn-xs" onClick={() => startCamera()}>
+            Retry Camera
+          </button>
+        </div>
+      )}
+
+      <div
+        className="studio-main"
+        style={{ display: activeView === 'studio' ? undefined : 'none' }}
+      >
+        {/* Live Preview Stage */}
+        <section className="stage-column">
+          <div className="stage-wrapper" ref={stageRef}>
+            <canvas
+              ref={canvasRef}
+              className="broadcast-canvas"
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+            />
+          </div>
+
+          {/* Quick Cricket Scoring Strip */}
+          <div className="quick-bar">
+            {match && batTeam ? (
+              <>
+                <div className="quick-team">
+                  <span className="dot" style={{ background: batTeam.primaryColor }} />
+                  <strong>{batTeam.shortName}</strong>
+                  <span className="quick-score">
+                    {match.innings.runs}/{match.innings.wickets}
+                  </span>
+                  <span className="quick-clock">
+                    ({formatOvers(match.innings.legalBalls)}/{match.maxOvers})
+                  </span>
+                </div>
+
+                <div className="quick-center">
+                  <button className="btn btn-secondary btn-xs" onClick={() => quickBall(0)}>0</button>
+                  <button className="btn btn-secondary btn-xs" onClick={() => quickBall(1)}>1</button>
+                  <button className="btn btn-secondary btn-xs" onClick={() => quickBall(2)}>2</button>
+                  <button className="btn btn-primary btn-xs" onClick={() => quickBall(4)}>4</button>
+                  <button className="btn btn-primary btn-xs" onClick={() => quickBall(6)}>6</button>
+                  <button className="btn btn-danger btn-xs" onClick={() => quickBall(0, true)}>OUT</button>
+                </div>
+              </>
+            ) : (
+              <div className="quick-team">
+                <span className="muted-note">
+                  No active match — create a tournament, add teams &amp; players, then load a match.
+                </span>
+              </div>
+            )}
+
+            <div className="quick-team">
+              {clips.length > 0 && (
+                <a href={clips[0].url} download={clips[0].name} className="btn btn-primary btn-xs">
+                  <Download size={12} /> Latest Clip
+                </a>
+              )}
+              <button
+                className="btn btn-secondary btn-xs"
+                onClick={() => setActiveTab('tournament')}
+              >
+                <Shield size={12} /> Setup Teams
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Right Control Dock */}
+        <aside className="control-dock">
+          <nav className="dock-tabs dock-tabs-5">
+            <button
+              className={`dock-tab ${activeTab === 'tournament' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('tournament')}
+            >
+              <Shield size={14} /> Teams
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'scoring' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('scoring')}
+            >
+              <Trophy size={14} /> Score
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'design' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('design')}
+            >
+              <Palette size={14} /> Design
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'live' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('live')}
+            >
+              <Radio size={14} /> Live
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'camera' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('camera')}
+            >
+              <Sliders size={14} /> Cam ({clips.length})
+            </button>
+          </nav>
+
+          <div className="dock-content">
+            {activeTab === 'tournament' && (
+              <TournamentManagerPanel
+                tournaments={tournaments}
+                activeTournament={activeTournament}
+                activeMatchTeamAId={teamA?.id || ''}
+                activeMatchTeamBId={teamB?.id || ''}
+                onSelectTournament={(id) => setActiveTournamentId(id)}
+                onCreateTournament={(t) => {
+                  setTournaments((prev) => [t, ...prev]);
+                  setActiveTournamentId(t.id);
+                  setMatch(null);
+                }}
+                onUpdateTournament={(updated) =>
+                  setTournaments((prev) =>
+                    prev.map((t) => (t.id === updated.id ? updated : t))
+                  )
+                }
+                onDeleteTournament={(id) => {
+                  const next = tournaments.filter((t) => t.id !== id);
+                  setTournaments(next);
+                  setActiveTournamentId(next[0]?.id || '');
+                  setMatch(null);
+                }}
+                onClearAllData={handleClearAllData}
+                onStartMatch={(params) => {
+                  if (!activeTournament) return;
+                  const tA = activeTournament.teams.find((t) => t.id === params.teamAId);
+                  const tB = activeTournament.teams.find((t) => t.id === params.teamBId);
+                  if (!tA || !tB) return;
+                  setMatch(createMatchFromTeams(activeTournament, tA, tB, params));
+                  setActiveTab('scoring');
+                  triggerBanner(
+                    `${tA.shortName} vs ${tB.shortName}`,
+                    params.matchStage
+                      ? `${activeTournament.name} • ${params.matchStage}`
+                      : activeTournament.name,
+                    tA.primaryColor
+                  );
+                }}
+              />
+            )}
+
+            {activeTab === 'scoring' && (
+              <CricketScoringPanel
+                match={match}
+                teamA={teamA}
+                teamB={teamB}
+                overlay={overlay}
+                setOverlay={setOverlay}
+                onUpdateMatch={updateActiveMatch}
+                onFinishMatch={handleFinishMatch}
+                onGoToTeams={() => setActiveTab('tournament')}
+                onTriggerBanner={triggerBanner}
+                onTriggerSfx={triggerSfx}
+              />
+            )}
+
+            {activeTab === 'design' && (
+              <ScoreboardDesignPanel visual={visual} onChange={setVisual} />
+            )}
+
+            {activeTab === 'live' && (
+              <OverlaysAndBroadcastPanel
+                overlay={overlay}
+                setOverlay={setOverlay}
+                batTeam={batTeam}
+                bowlTeam={bowlTeam}
+                broadcastState={broadcastState}
+                lanUrls={lanUrls}
+                onSetRoomId={setRoomId}
+                onStartWebRTC={startWebRTCBroadcast}
+                onStopWebRTC={stopWebRTCBroadcast}
+                onStartRtmp={startRtmpBroadcast}
+                onStopRtmp={stopRtmpBroadcast}
+                onTriggerBanner={triggerBanner}
+                onTriggerSfx={triggerSfx}
+              />
+            )}
+
+            {activeTab === 'camera' && (
+              <CameraAndClipsPanel
+                settings={settings}
+                setSettings={setSettings}
+                videoDevices={videoDevices}
+                audioDevices={audioDevices}
+                audioLevel={audioLevel}
+                clips={clips}
+                onStartCamera={startCamera}
+                onStartScreenShare={startScreenShare}
+                onLoadVideoFile={loadVideoFile}
+                onUseDemoMode={useDemoMode}
+                onDeleteClip={deleteClip}
+              />
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {activeView === 'my-tournaments' && (
+        <MyTournamentsSection
+          tournaments={tournaments}
+          activeTournamentId={activeTournament?.id || ''}
+          activeMatch={match}
+          onSelectTournamentForStudio={(id) => {
+            setActiveTournamentId(id);
+            setActiveView('studio');
+            setActiveTab('tournament');
+          }}
+          onDeleteMatchRecord={handleDeleteMatchRecord}
+          onBackToStudio={() => setActiveView('studio')}
+          onGoToCreateTournament={() => {
+            setActiveView('studio');
+            setActiveTab('tournament');
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default App;
