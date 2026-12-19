@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,75 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 const PORT = Number(process.env.PORT) || 3000;
+const AUTH_USERNAME = process.env.AUTH_USERNAME || 'Procam2026';
+const AUTH_PASSWORD = process.env.AUTH_PASSWORD || 'Bajrang@2024';
+const AUTH_SECRET =
+  process.env.AUTH_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(`cricket-cam-pro:${AUTH_USERNAME}:${AUTH_PASSWORD}:session`)
+    .digest('hex');
+const SESSION_COOKIE = 'cricket_cam_session';
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function safeEqualString(a, b) {
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function createSessionToken(username) {
+  const payload = Buffer.from(
+    JSON.stringify({ u: username, exp: Date.now() + SESSION_MAX_AGE_MS })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+  if (!safeEqualString(sig, expectedSig)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data?.u || typeof data.exp !== 'number' || Date.now() > data.exp) return null;
+    if (!safeEqualString(data.u, AUTH_USERNAME)) return null;
+    return { username: data.u };
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(cookieHeader) {
+  const map = {};
+  if (!cookieHeader) return map;
+  cookieHeader.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = decodeURIComponent(part.slice(idx + 1).trim());
+    map[key] = val;
+  });
+  return map;
+}
+
+function getAuthenticatedUser(req) {
+  const cookies = parseCookies(req.headers?.cookie);
+  return verifySessionToken(cookies[SESSION_COOKIE]);
+}
+
+function requireAuth(req, res, next) {
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    return res.status(401).json({ ok: false, error: 'Authentication required' });
+  }
+  req.authUser = user;
+  next();
+}
 
 function checkFfmpegAvailable() {
   try {
@@ -48,7 +118,40 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, db: getDbInfo() });
 });
 
-app.get('/api/capabilities', (_req, res) => {
+app.get('/api/auth/me', (req, res) => {
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    return res.status(200).json({ authenticated: false });
+  }
+  res.json({ authenticated: true, username: user.username });
+});
+
+app.post('/api/login', (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+
+  if (!safeEqualString(username, AUTH_USERNAME) || !safeEqualString(password, AUTH_PASSWORD)) {
+    return res.status(401).json({ ok: false, error: 'Invalid username or password' });
+  }
+
+  const token = createSessionToken(AUTH_USERNAME);
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Boolean(isHttps),
+    maxAge: SESSION_MAX_AGE_MS,
+    path: '/'
+  });
+  res.json({ ok: true, username: AUTH_USERNAME });
+});
+
+app.post('/api/logout', (_req, res) => {
+  res.clearCookie(SESSION_COOKIE, { path: '/' });
+  res.json({ ok: true });
+});
+
+app.get('/api/capabilities', requireAuth, (_req, res) => {
   res.json({
     ffmpegAvailable,
     lanUrls: getLanUrls(PORT),
@@ -57,7 +160,7 @@ app.get('/api/capabilities', (_req, res) => {
   });
 });
 
-app.get('/api/state', async (_req, res) => {
+app.get('/api/state', requireAuth, async (_req, res) => {
   try {
     const state = await loadState();
     res.json({ ok: true, db: getDbInfo(), ...state });
@@ -69,7 +172,7 @@ app.get('/api/state', async (_req, res) => {
   }
 });
 
-app.put('/api/state', async (req, res) => {
+app.put('/api/state', requireAuth, async (req, res) => {
   try {
     const saved = await saveState(req.body);
     res.json({ ok: true, db: getDbInfo(), ...saved });
@@ -350,6 +453,12 @@ wssRtmp.on('connection', (ws) => {
 });
 
 server.on('upgrade', (request, socket, head) => {
+  const user = getAuthenticatedUser(request);
+  if (!user) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   const { pathname } = new URL(request.url || '/', `http://${request.headers.host}`);
   if (pathname === '/ws/signal') {
     wssSignal.handleUpgrade(request, socket, head, (ws) => {

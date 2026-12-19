@@ -34,7 +34,7 @@ export function useLiveBroadcast(
   const rtmpRecorderRef = useRef<MediaRecorder | null>(null);
 
   useEffect(() => {
-    fetch('/api/capabilities')
+    fetch('/api/capabilities', { credentials: 'include' })
       .then((r) => r.json())
       .then((data) => {
         setState((prev) => ({ ...prev, ffmpegAvailable: Boolean(data.ffmpegAvailable) }));

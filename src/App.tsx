@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   Keyboard,
+  LogOut,
   Maximize2,
   Mic,
   MicOff,
@@ -39,6 +40,7 @@ import { ScoreboardDesignPanel } from './components/ScoreboardDesignPanel';
 import { OverlaysAndBroadcastPanel } from './components/OverlaysAndBroadcastPanel';
 import { CameraAndClipsPanel } from './components/CameraAndClipsPanel';
 import { MyTournamentsSection } from './components/MyTournamentsSection';
+import { LoginPage } from './components/LoginPage';
 import { ViewerPage } from './components/ViewerPage';
 
 type StudioTab = 'tournament' | 'scoring' | 'design' | 'live' | 'camera';
@@ -88,15 +90,65 @@ function loadInitialVisual(): ScoreboardVisualConfig {
 }
 
 export function App() {
+  const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>(
+    'checking'
+  );
+  const [authUsername, setAuthUsername] = useState<string>('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.authenticated) {
+          setAuthUsername(data.username || '');
+          setAuthStatus('authenticated');
+        } else {
+          setAuthStatus('unauthenticated');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAuthStatus('unauthenticated');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    await fetch('/api/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
+    setAuthUsername('');
+    setAuthStatus('unauthenticated');
+  };
+
+  if (authStatus === 'checking') {
+    return <div className="auth-loading-screen">Checking authorization...</div>;
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return (
+      <LoginPage
+        onLoginSuccess={(user) => {
+          setAuthUsername(user);
+          setAuthStatus('authenticated');
+        }}
+      />
+    );
+  }
+
   const params = new URLSearchParams(window.location.search);
   const watchRoom = params.get('watch');
   if (watchRoom) {
     return <ViewerPage roomId={watchRoom} />;
   }
-  return <CricketBroadcastStudio />;
+  return <CricketBroadcastStudio username={authUsername} onLogout={handleLogout} />;
 }
 
-const CricketBroadcastStudio: React.FC = () => {
+const CricketBroadcastStudio: React.FC<{
+  username: string;
+  onLogout: () => void;
+}> = ({ username, onLogout }) => {
   const [tournaments, setTournaments] = useState<CricketTournament[]>(loadInitialTournaments);
   const [activeTournamentId, setActiveTournamentId] = useState<string>(() => {
     const saved = localStorage.getItem(STORAGE_ACTIVE_TOUR);
@@ -174,8 +226,14 @@ const CricketBroadcastStudio: React.FC = () => {
   // Initial hydration from backend database (/api/state)
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/state')
-      .then((r) => r.json())
+    fetch('/api/state', { credentials: 'include' })
+      .then((r) => {
+        if (r.status === 401) {
+          onLogout();
+          throw new Error('Unauthorized');
+        }
+        return r.json();
+      })
       .then((data) => {
         if (cancelled) return;
         if (data?.db?.mode) {
@@ -227,6 +285,7 @@ const CricketBroadcastStudio: React.FC = () => {
       setDbSyncing(true);
       fetch('/api/state', {
         method: 'PUT',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tournaments,
@@ -696,6 +755,13 @@ const CricketBroadcastStudio: React.FC = () => {
             title="Keyboard Shortcuts"
           >
             <Keyboard size={15} />
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={onLogout}
+            title={`Signed in as ${username} — Sign Out`}
+          >
+            <LogOut size={14} /> Logout
           </button>
         </div>
       </header>
