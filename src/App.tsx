@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Shield,
   Sliders,
+  Smartphone,
   Square,
   Trophy,
   Video
@@ -41,7 +42,9 @@ import { OverlaysAndBroadcastPanel } from './components/OverlaysAndBroadcastPane
 import { CameraAndClipsPanel } from './components/CameraAndClipsPanel';
 import { MyTournamentsSection } from './components/MyTournamentsSection';
 import { LoginPage } from './components/LoginPage';
+import { RemoteScorerPage } from './components/RemoteScorerPage';
 import { ViewerPage } from './components/ViewerPage';
+import { SyncedStudioPayload, useStudioSync } from './hooks/useStudioSync';
 
 type StudioTab = 'tournament' | 'scoring' | 'design' | 'live' | 'camera';
 type AppView = 'studio' | 'my-tournaments';
@@ -90,10 +93,17 @@ function loadInitialVisual(): ScoreboardVisualConfig {
 }
 
 export function App() {
+  const params = new URLSearchParams(window.location.search);
+  const watchRoom = params.get('watch');
+  const scorerRoom = params.get('scorer');
+
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>(
     'checking'
   );
   const [authUsername, setAuthUsername] = useState<string>('');
+  const [deviceMode, setDeviceMode] = useState<'studio' | 'scorer'>(
+    scorerRoom ? 'scorer' : 'studio'
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -137,18 +147,35 @@ export function App() {
     );
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const watchRoom = params.get('watch');
   if (watchRoom) {
     return <ViewerPage roomId={watchRoom} />;
   }
-  return <CricketBroadcastStudio username={authUsername} onLogout={handleLogout} />;
+
+  if (deviceMode === 'scorer') {
+    return (
+      <RemoteScorerPage
+        initialRoomId={scorerRoom || undefined}
+        username={authUsername}
+        onBackToCameraStudio={() => setDeviceMode('studio')}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  return (
+    <CricketBroadcastStudio
+      username={authUsername}
+      onLogout={handleLogout}
+      onSwitchToScorerMode={() => setDeviceMode('scorer')}
+    />
+  );
 }
 
 const CricketBroadcastStudio: React.FC<{
   username: string;
   onLogout: () => void;
-}> = ({ username, onLogout }) => {
+  onSwitchToScorerMode: () => void;
+}> = ({ username, onLogout, onSwitchToScorerMode }) => {
   const [tournaments, setTournaments] = useState<CricketTournament[]>(loadInitialTournaments);
   const [activeTournamentId, setActiveTournamentId] = useState<string>(() => {
     const saved = localStorage.getItem(STORAGE_ACTIVE_TOUR);
@@ -364,6 +391,72 @@ const CricketBroadcastStudio: React.FC<{
     getOutputStreamProxyRef.current = getOutputStream;
   }, [getOutputStream]);
 
+  // Dual-device real-time sync (Camera Host <-> 2nd Device Remote Scorer)
+  const skipNextStudioPushRef = useRef(false);
+
+  const handleRemoteStateReceived = useCallback((remote: SyncedStudioPayload) => {
+    skipNextStudioPushRef.current = true;
+    setTournaments(Array.isArray(remote.tournaments) ? remote.tournaments : []);
+    setActiveTournamentId(remote.activeTournamentId || '');
+    setMatch(remote.match || null);
+    if (remote.visual) setVisual(remote.visual);
+    if (remote.overlay) setOverlay(remote.overlay);
+  }, []);
+
+  const takeSnapshot = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cricket-cam-${Date.now()}.png`;
+    a.click();
+  }, [canvasRef]);
+
+  const handleRemoteCommand = useCallback(
+    (cmd: { command: string; payload?: unknown }) => {
+      if (cmd.command === 'toggle-record') {
+        if (isRecording) stopRecording();
+        else startRecording();
+      } else if (cmd.command === 'toggle-mic') {
+        setSettings((p) => ({ ...p, micEnabled: !p.micEnabled }));
+      } else if (cmd.command === 'snapshot') {
+        takeSnapshot();
+      } else if (cmd.command === 'trigger-sfx' && typeof cmd.payload === 'string') {
+        triggerSfx(cmd.payload as 'whistle' | 'horn' | 'buzzer' | 'chime');
+      }
+    },
+    [isRecording, startRecording, stopRecording, setSettings, takeSnapshot, triggerSfx]
+  );
+
+  const studioSyncPayload = useMemo<SyncedStudioPayload>(
+    () => ({
+      tournaments,
+      activeTournamentId: activeTournament?.id || '',
+      match,
+      visual,
+      overlay
+    }),
+    [tournaments, activeTournament?.id, match, visual, overlay]
+  );
+
+  const { scorerCount, pushState } = useStudioSync({
+    role: 'camera',
+    roomId: broadcastState.roomId,
+    enabled: true,
+    state: studioSyncPayload,
+    onRemoteStateReceived: handleRemoteStateReceived,
+    onRemoteCommand: handleRemoteCommand
+  });
+
+  useEffect(() => {
+    if (skipNextStudioPushRef.current) {
+      skipNextStudioPushRef.current = false;
+      return;
+    }
+    pushState(studioSyncPayload);
+  }, [studioSyncPayload, pushState]);
+
   const triggerBanner = useCallback(
     (
       text: string,
@@ -565,16 +658,6 @@ const CricketBroadcastStudio: React.FC<{
     }
   };
 
-  const takeSnapshot = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const url = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cricket-cam-${Date.now()}.png`;
-    a.click();
-  };
-
   const toggleFullscreen = () => {
     if (!stageRef.current) return;
     if (document.fullscreenElement) {
@@ -658,12 +741,10 @@ const CricketBroadcastStudio: React.FC<{
     <div className="studio-shell">
       <header className="studio-topbar">
         <div className="brand-block">
-          <div className="brand-icon">
-            <Video size={18} />
-          </div>
+          <img src="/logo.png" alt="Bajrang Pro Cam Logo" className="brand-logo-img" />
           <div>
-            <div className="brand-title">CRICKET CAM PRO</div>
-            <div className="brand-sub">Live Tournament Broadcast & Scoreboard Studio</div>
+            <div className="brand-title">BAJRANG PRO CAM</div>
+            <div className="brand-sub">Live Tournament Broadcast &amp; Scoreboard Studio</div>
           </div>
           <div className="view-switcher">
             <button
@@ -678,7 +759,19 @@ const CricketBroadcastStudio: React.FC<{
             >
               <BarChart3 size={14} /> My Tournaments ({tournaments.length})
             </button>
+            <button
+              className="view-pill"
+              onClick={onSwitchToScorerMode}
+              title="Use this device as Remote Scorer for another Camera device"
+            >
+              <Smartphone size={14} /> Remote Scorer
+            </button>
           </div>
+          {scorerCount > 0 && (
+            <span className="status-pill status-ok">
+              Scorer Linked ({scorerCount})
+            </span>
+          )}
           {activeTournament && <span className="sport-badge">{activeTournament.name}</span>}
         </div>
 
@@ -953,6 +1046,7 @@ const CricketBroadcastStudio: React.FC<{
                 batTeam={batTeam}
                 bowlTeam={bowlTeam}
                 broadcastState={broadcastState}
+                scorerCount={scorerCount}
                 lanUrls={lanUrls}
                 onSetRoomId={setRoomId}
                 onStartWebRTC={startWebRTCBroadcast}

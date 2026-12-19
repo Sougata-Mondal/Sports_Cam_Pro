@@ -160,6 +160,31 @@ app.get('/api/capabilities', requireAuth, (_req, res) => {
   });
 });
 
+app.get('/api/rooms', requireAuth, (_req, res) => {
+  const activeRooms = [];
+  for (const [roomId, room] of rooms.entries()) {
+    const hasCamera = Boolean(room.cameraHost && room.cameraHost.readyState === WebSocket.OPEN);
+    const isBroadcasting = Boolean(
+      room.broadcaster && room.broadcaster.readyState === WebSocket.OPEN
+    );
+    if (hasCamera || isBroadcasting) {
+      const m = room.studioState?.match;
+      const tourName =
+        room.studioState?.tournaments?.find((t) => t.id === room.studioState?.activeTournamentId)
+          ?.name || '';
+      activeRooms.push({
+        roomId,
+        hasCamera,
+        isBroadcasting,
+        scorerCount: room.scorers.size,
+        viewerCount: room.viewers.size,
+        label: m ? `${m.tournamentName || tourName} (${m.matchStage || 'Live'})` : tourName || 'Camera Studio'
+      });
+    }
+  }
+  res.json({ ok: true, rooms: activeRooms });
+});
+
 app.get('/api/state', requireAuth, async (_req, res) => {
   try {
     const state = await loadState();
@@ -201,17 +226,34 @@ app.get('*', (req, res, next) => {
 
 const server = http.createServer(app);
 
-// WebRTC Signaling Rooms
-// roomId -> { broadcaster: WebSocket | null, viewers: Map<string, WebSocket>, meta: any }
+// WebRTC Signaling + Multi-Device Scorer Sync Rooms
+// roomId -> { broadcaster, viewers, cameraHost, scorers, studioState, meta }
 const rooms = new Map();
 
 function getOrCreateRoom(roomId) {
   let room = rooms.get(roomId);
   if (!room) {
-    room = { broadcaster: null, viewers: new Map(), meta: null };
+    room = {
+      broadcaster: null,
+      viewers: new Map(),
+      cameraHost: null,
+      scorers: new Map(),
+      studioState: null,
+      meta: null
+    };
     rooms.set(roomId, room);
   }
   return room;
+}
+
+function broadcastScorerCount(roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  const count = room.scorers.size;
+  safeSend(room.cameraHost, { type: 'scorer-count', count });
+  for (const sws of room.scorers.values()) {
+    safeSend(sws, { type: 'scorer-count', count });
+  }
 }
 
 function safeSend(ws, data) {
@@ -332,6 +374,79 @@ wssSignal.on('connection', (ws) => {
         }
         break;
       }
+
+      case 'camera-sync-join': {
+        currentRoomId = String(msg.roomId || 'live').slice(0, 48);
+        role = 'camera';
+        const room = getOrCreateRoom(currentRoomId);
+        room.cameraHost = ws;
+        if (msg.state) {
+          room.studioState = msg.state;
+        }
+        safeSend(ws, {
+          type: 'camera-sync-ready',
+          roomId: currentRoomId,
+          scorerCount: room.scorers.size
+        });
+        for (const sws of room.scorers.values()) {
+          safeSend(sws, {
+            type: 'camera-online',
+            state: room.studioState
+          });
+        }
+        break;
+      }
+
+      case 'scorer-join': {
+        currentRoomId = String(msg.roomId || 'live').slice(0, 48);
+        role = 'scorer';
+        peerId = msg.scorerId || `s-${Math.random().toString(36).slice(2, 10)}`;
+        const room = getOrCreateRoom(currentRoomId);
+        room.scorers.set(peerId, ws);
+        safeSend(ws, {
+          type: 'scorer-joined-ack',
+          scorerId: peerId,
+          roomId: currentRoomId,
+          cameraOnline: Boolean(room.cameraHost && room.cameraHost.readyState === WebSocket.OPEN),
+          state: room.studioState
+        });
+        broadcastScorerCount(currentRoomId);
+        break;
+      }
+
+      case 'studio-state-push': {
+        const room = rooms.get(currentRoomId);
+        if (!room) return;
+        room.studioState = msg.state;
+        if (room.cameraHost && room.cameraHost !== ws) {
+          safeSend(room.cameraHost, {
+            type: 'studio-state-sync',
+            state: msg.state,
+            from: role
+          });
+        }
+        for (const sws of room.scorers.values()) {
+          if (sws !== ws) {
+            safeSend(sws, {
+              type: 'studio-state-sync',
+              state: msg.state,
+              from: role
+            });
+          }
+        }
+        break;
+      }
+
+      case 'remote-command': {
+        const room = rooms.get(currentRoomId);
+        if (!room || !room.cameraHost) return;
+        safeSend(room.cameraHost, {
+          type: 'remote-command',
+          command: msg.command,
+          payload: msg.payload
+        });
+        break;
+      }
     }
   });
 
@@ -351,9 +466,22 @@ wssSignal.on('connection', (ws) => {
         safeSend(room.broadcaster, { type: 'viewer-left', viewerId: peerId });
       }
       broadcastViewerCount(currentRoomId);
+    } else if (role === 'camera' && room.cameraHost === ws) {
+      room.cameraHost = null;
+      for (const sws of room.scorers.values()) {
+        safeSend(sws, { type: 'camera-offline' });
+      }
+    } else if (role === 'scorer' && peerId) {
+      room.scorers.delete(peerId);
+      broadcastScorerCount(currentRoomId);
     }
 
-    if (!room.broadcaster && room.viewers.size === 0) {
+    if (
+      !room.broadcaster &&
+      room.viewers.size === 0 &&
+      !room.cameraHost &&
+      room.scorers.size === 0
+    ) {
       rooms.delete(currentRoomId);
     }
   });

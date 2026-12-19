@@ -1,13 +1,14 @@
 :root {
-  --bg-root: #070b14;
-  --bg-panel: #0f1626;
-  --bg-card: #151e32;
-  --bg-input: #0b111e;
-  --border: rgba(148, 163, 184, 0.16);
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --primary: #0ea5e9;
-  --primary-hover: #0284c7;
+  --bg-root: #03060d;
+  --bg-panel: #081329;
+  --bg-card: #0c1b3a;
+  --bg-input: #050a16;
+  --border: rgba(59, 130, 246, 0.24);
+  --text: #ffffff;
+  --muted: #fdba74;
+  --accent-orange: #fb923c;
+  --primary: #ea580c;
+  --primary-hover: #f97316;
   --danger: #dc2626;
   --warning: #d97706;
   --success: #16a34a;
@@ -37,8 +38,8 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 10px 18px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
+  background: linear-gradient(90deg, #04070f 0%, #091734 55%, #04070f 100%);
+  border-bottom: 1px solid rgba(249, 115, 22, 0.28);
   gap: 12px;
   flex-wrap: wrap;
 }
@@ -53,7 +54,7 @@ body {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  background: linear-gradient(135deg, #0c1f47, #ea580c);
   display: grid;
   place-items: center;
   color: #fff;
@@ -65,11 +66,12 @@ body {
   font-weight: 700;
   letter-spacing: 0.6px;
   line-height: 1.1;
+  color: #ffffff;
 }
 
 .brand-sub {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--accent-orange);
 }
 
 .sport-badge {
@@ -77,9 +79,9 @@ body {
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(14, 165, 233, 0.16);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(249, 115, 22, 0.16);
+  color: #fb923c;
+  border: 1px solid rgba(249, 115, 22, 0.45);
 }
 
 .topbar-actions {
@@ -94,14 +96,14 @@ body {
   gap: 18px;
   flex-wrap: wrap;
   padding: 7px 18px;
-  background: #0b1220;
+  background: #050b18;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
-  color: var(--muted);
+  color: #ffffff;
 }
 
 .hotkey-bar strong {
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 .alert-banner {
@@ -201,7 +203,7 @@ body {
   font-family: 'JetBrains Mono', monospace;
   font-size: 16px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 /* Right Control Dock */
@@ -217,13 +219,14 @@ body {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   border-bottom: 1px solid var(--border);
-  background: #0b111e;
+  background: #040812;
 }
 
 .dock-tab {
   background: transparent;
   border: none;
-  color: var(--muted);
+  color: #ffffff;
+  opacity: 0.78;
   padding: 11px 6px;
   font-size: 12px;
   font-weight: 600;
@@ -237,12 +240,14 @@ body {
 }
 
 .dock-tab:hover {
-  color: var(--text);
+  opacity: 1;
+  color: #fb923c;
 }
 
 .dock-tab-active {
-  color: #38bdf8;
-  border-bottom-color: #38bdf8;
+  opacity: 1;
+  color: #fb923c;
+  border-bottom-color: #f97316;
   background: var(--bg-panel);
 }
 
@@ -266,7 +271,7 @@ body {
 }
 
 .card-accent {
-  border-color: rgba(14, 165, 233, 0.45);
+  border-color: rgba(249, 115, 22, 0.55);
 }
 
 .card-header {
@@ -333,13 +338,14 @@ body {
 }
 
 .btn-secondary {
-  background: rgba(148, 163, 184, 0.14);
-  color: var(--text);
-  border-color: var(--border);
+  background: rgba(15, 36, 77, 0.72);
+  color: #ffffff;
+  border-color: rgba(59, 130, 246, 0.35);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: rgba(148, 163, 184, 0.24);
+  background: rgba(23, 52, 107, 0.9);
+  border-color: rgba(249, 115, 22, 0.55);
 }
 
 .btn-danger {
@@ -393,9 +399,9 @@ body {
 }
 
 .chip-active {
-  background: rgba(14, 165, 233, 0.2);
-  border-color: #38bdf8;
-  color: #fff;
+  background: rgba(249, 115, 22, 0.22);
+  border-color: #f97316;
+  color: #ffffff;
 }
 
 .field {
@@ -435,7 +441,7 @@ input[type='color'] {
 
 input[type='range'] {
   width: 100%;
-  accent-color: #38bdf8;
+  accent-color: #f97316;
 }
 
 .row-2 {
@@ -480,7 +486,7 @@ input[type='range'] {
 .team-score-box {
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-top: 3px solid #38bdf8;
+  border-top: 3px solid #f97316;
   border-radius: 10px;
   padding: 10px;
   display: flex;
@@ -556,7 +562,7 @@ input[type='range'] {
   font-family: 'JetBrains Mono', monospace;
   font-size: 26px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 .clock-btns {
@@ -596,7 +602,7 @@ input[type='range'] {
 .team-editor-title {
   font-size: 11px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #fb923c;
   margin-bottom: 6px;
 }
 
@@ -639,7 +645,7 @@ input[type='range'] {
 }
 
 .lan-hint code {
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 .status-pill {
@@ -857,7 +863,7 @@ input[type='range'] {
 }
 
 .pulse-icon {
-  color: #38bdf8;
+  color: #fb923c;
   margin-bottom: 12px;
 }
 
@@ -932,7 +938,7 @@ input[type='range'] {
   gap: 5px;
   font-size: 11px;
   font-weight: 700;
-  color: #38bdf8;
+  color: #fb923c;
   text-transform: uppercase;
 }
 
@@ -990,7 +996,7 @@ input[type='range'] {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border-left: 4px solid #38bdf8;
+  border-left: 4px solid #f97316;
   padding-left: 10px;
 }
 
@@ -1025,7 +1031,7 @@ input[type='range'] {
 .hero-overs {
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
-  color: #38bdf8;
+  color: #fb923c;
   margin-top: 3px;
 }
 
@@ -1148,7 +1154,7 @@ input[type='range'] {
 }
 
 .mt-empty-icon {
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 .tour-cards-grid {
@@ -1173,12 +1179,12 @@ input[type='range'] {
 }
 
 .tour-select-card:hover {
-  border-color: rgba(56, 189, 248, 0.5);
+  border-color: rgba(249, 115, 22, 0.55);
 }
 
 .tour-card-active {
-  border-color: #38bdf8;
-  background: rgba(14, 165, 233, 0.12);
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.14);
 }
 
 .tour-card-top {
@@ -1217,7 +1223,7 @@ input[type='range'] {
 .kpi-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-left: 4px solid #38bdf8;
+  border-left: 4px solid #f97316;
   border-radius: 12px;
   padding: 14px;
   display: flex;
@@ -1303,7 +1309,7 @@ input[type='range'] {
 .td-accent {
   font-family: 'JetBrains Mono', monospace;
   font-weight: 800;
-  color: #38bdf8;
+  color: #fb923c;
 }
 
 .team-pill {
@@ -1365,7 +1371,7 @@ input[type='range'] {
 .squad-overview-card {
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-top: 3px solid #38bdf8;
+  border-top: 3px solid #f97316;
   border-radius: 10px;
   padding: 12px;
   display: flex;
@@ -1408,17 +1414,17 @@ input[type='range'] {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: radial-gradient(circle at top, #0f1c36 0%, #070b14 68%);
+  background: radial-gradient(circle at top, #0c1f47 0%, #03060d 70%);
 }
 
 .login-card {
   width: 100%;
   max-width: 400px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #0a1733 0%, #050a16 100%);
+  border: 1px solid rgba(249, 115, 22, 0.32);
   border-radius: 16px;
   padding: 28px 24px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1448,12 +1454,13 @@ input[type='range'] {
   font-family: 'Oswald', sans-serif;
   font-size: 24px;
   letter-spacing: 0.8px;
+  color: #ffffff;
 }
 
 .login-brand p {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
+  color: #fb923c;
 }
 
 .login-form {
@@ -1525,4 +1532,73 @@ input[type='range'] {
   place-items: center;
   color: var(--muted);
   font-size: 14px;
+}
+
+
+/* Bajrang Pro Cam Custom Logo */
+.brand-logo-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 2px solid rgba(245, 158, 11, 0.75);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+.login-logo-img {
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 3px solid rgba(245, 158, 11, 0.8);
+  box-shadow: 0 10px 30px rgba(245, 158, 11, 0.22);
+  margin-bottom: 6px;
+}
+
+
+/* Remote Scorer (2nd Device) */
+.scorer-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-root);
+}
+
+.scorer-connect-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.scorer-connect-card {
+  width: 100%;
+  max-width: 480px;
+}
+
+.scorer-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 12px 14px 28px;
+  gap: 10px;
+}
+
+.scorer-topbar-strip {
+  padding: 8px 12px;
+}
+
+.scorer-tabs {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.scorer-content {
+  flex: 1;
 }

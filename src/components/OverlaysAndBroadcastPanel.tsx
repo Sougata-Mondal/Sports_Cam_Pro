@@ -19,6 +19,7 @@ interface OverlaysAndBroadcastPanelProps {
   batTeam: CricketTeam | null;
   bowlTeam: CricketTeam | null;
   broadcastState: BroadcastState;
+  scorerCount?: number;
   lanUrls: string[];
   onSetRoomId: (roomId: string) => void;
   onStartWebRTC: (roomId?: string) => void;
@@ -40,6 +41,7 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
   batTeam,
   bowlTeam,
   broadcastState,
+  scorerCount = 0,
   lanUrls,
   onSetRoomId,
   onStartWebRTC,
@@ -58,6 +60,9 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
 
   const watchPath = `/?watch=${encodeURIComponent(broadcastState.roomId)}`;
   const localWatchUrl = `${window.location.origin}${watchPath}`;
+  const scorerPath = `/?scorer=${encodeURIComponent(broadcastState.roomId)}`;
+  const localScorerUrl = `${window.location.origin}${scorerPath}`;
+  const [copiedScorer, setCopiedScorer] = useState(false);
 
   const copyLink = (url: string) => {
     navigator.clipboard.writeText(url).catch(() => {});
@@ -130,6 +135,34 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
               Phone/TV on same Wi-Fi: <code>{`${lanUrls[0]}${watchPath}`}</code>
             </div>
           )}
+        </div>
+
+        <div className="share-box mt-sm">
+          <div className="row-between" style={{ marginBottom: 6 }}>
+            <span className="share-label" style={{ marginBottom: 0 }}>
+              2nd Device Remote Scorer Link (Room: <strong>{broadcastState.roomId}</strong>):
+            </span>
+            <span className={`status-pill ${scorerCount > 0 ? 'status-ok' : 'status-warn'}`}>
+              {scorerCount > 0 ? `${scorerCount} Scorer Connected` : 'No Scorer Linked'}
+            </span>
+          </div>
+          <div className="share-row">
+            <input type="text" readOnly value={localScorerUrl} />
+            <button
+              className="btn btn-secondary btn-xs"
+              onClick={() => {
+                navigator.clipboard.writeText(localScorerUrl).catch(() => {});
+                setCopiedScorer(true);
+                setTimeout(() => setCopiedScorer(false), 1800);
+              }}
+            >
+              {copiedScorer ? <Check size={13} /> : <Copy size={13} />}
+              {copiedScorer ? 'Copied' : 'Copy'}
+            </button>
+            <a href={scorerPath} target="_blank" rel="noreferrer" className="btn btn-secondary btn-xs">
+              <ExternalLink size={13} /> Open
+            </a>
+          </div>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, LogIn, ShieldAlert, Video } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, ShieldAlert } from 'lucide-react';
 
 interface LoginPageProps {
   onLoginSuccess: (username: string) => void;
@@ -45,11 +45,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     <div className="login-shell">
       <div className="login-card">
         <div className="login-brand">
-          <div className="login-logo">
-            <Video size={26} />
-          </div>
-          <h1>CRICKET CAM PRO</h1>
-          <p>Authorized Broadcaster Sign In</p>
+          <img src="/logo.png" alt="Bajrang Pro Cam Logo" className="login-logo-img" />
+          <h1>BAJRANG PRO CAM</h1>
+          <p>Live Cricket Broadcast • Authorized Sign In</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
