@@ -11,6 +11,7 @@ import {
   MicOff,
   Palette,
   Radio,
+  RefreshCw,
   Shield,
   Sliders,
   Square,
@@ -643,6 +644,20 @@ const CricketBroadcastStudio: React.FC = () => {
               ? 'Local DB'
               : 'Offline'}
           </span>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() =>
+              startCamera({
+                deviceId: '',
+                facingMode: settings.facingMode === 'environment' ? 'user' : 'environment'
+              })
+            }
+            title="Switch Back / Front Camera"
+          >
+            <RefreshCw size={14} />
+            {settings.facingMode === 'environment' ? 'Back Cam' : 'Front Cam'}
+          </button>
+
           <button
             className={`btn btn-sm ${settings.micEnabled ? 'btn-secondary' : 'btn-danger'}`}
             onClick={() => setSettings((p) => ({ ...p, micEnabled: !p.micEnabled }))}

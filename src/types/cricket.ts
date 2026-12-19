@@ -184,6 +184,7 @@ export interface OverlayConfig {
 export interface CameraSettings {
   deviceId: string;
   audioDeviceId: string;
+  facingMode: 'environment' | 'user';
   resolution: '1920x1080' | '1280x720' | '3840x2160';
   fps: 30 | 60;
   mirror: boolean;

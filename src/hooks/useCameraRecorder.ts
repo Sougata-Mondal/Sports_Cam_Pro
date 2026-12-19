@@ -48,6 +48,7 @@ export function useCameraRecorder(
   const [settings, setSettings] = useState<CameraSettings>({
     deviceId: '',
     audioDeviceId: '',
+    facingMode: 'environment',
     resolution: '1280x720',
     fps: 30,
     mirror: false,
@@ -195,13 +196,22 @@ export function useCameraRecorder(
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('Camera API requires HTTPS or localhost.');
         }
+        const videoConstraints: MediaTrackConstraints = next.deviceId
+          ? {
+              deviceId: { exact: next.deviceId },
+              width: { ideal: w },
+              height: { ideal: h },
+              frameRate: { ideal: next.fps }
+            }
+          : {
+              facingMode: { ideal: next.facingMode },
+              width: { ideal: w },
+              height: { ideal: h },
+              frameRate: { ideal: next.fps }
+            };
+
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: next.deviceId ? { exact: next.deviceId } : undefined,
-            width: { ideal: w },
-            height: { ideal: h },
-            frameRate: { ideal: next.fps }
-          },
+          video: videoConstraints,
           audio: next.audioDeviceId
             ? { deviceId: { exact: next.audioDeviceId }, echoCancellation: true, noiseSuppression: true }
             : { echoCancellation: true, noiseSuppression: true }

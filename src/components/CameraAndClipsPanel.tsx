@@ -7,6 +7,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  RefreshCw,
   Sparkles,
   Trash2,
   Video
@@ -52,6 +53,19 @@ export const CameraAndClipsPanel: React.FC<CameraAndClipsPanelProps> = ({
       <div className="card">
         <div className="card-header">
           <span><Video size={14} /> Video Source</span>
+          <button
+            className="btn btn-secondary btn-xs"
+            onClick={() =>
+              onStartCamera({
+                deviceId: '',
+                facingMode: settings.facingMode === 'environment' ? 'user' : 'environment'
+              })
+            }
+            title="Switch between Back and Front camera"
+          >
+            <RefreshCw size={12} />{' '}
+            {settings.facingMode === 'environment' ? 'Back Cam' : 'Front Cam'}
+          </button>
         </div>
 
         <div className="chip-grid">
@@ -94,7 +108,11 @@ export const CameraAndClipsPanel: React.FC<CameraAndClipsPanelProps> = ({
               value={settings.deviceId}
               onChange={(e) => onStartCamera({ deviceId: e.target.value })}
             >
-              <option value="">Default Camera</option>
+              <option value="">
+                {settings.facingMode === 'environment'
+                  ? 'Default (Back Camera)'
+                  : 'Default (Front Camera)'}
+              </option>
               {videoDevices.map((d, idx) => (
                 <option key={d.deviceId || idx} value={d.deviceId}>
                   {d.label || `Camera ${idx + 1}`}
