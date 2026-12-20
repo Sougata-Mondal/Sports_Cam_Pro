@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, LogIn, ShieldAlert } from 'lucide-react';
+import { Download, Eye, EyeOff, Lock, LogIn, ShieldAlert } from 'lucide-react';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 
 interface LoginPageProps {
   onLoginSuccess: (username: string) => void;
@@ -11,6 +12,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { canInstall, promptInstall } = usePwaInstall();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,6 +98,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             {loading ? 'Signing In...' : 'Sign In to Studio'}
           </button>
         </form>
+
+        {canInstall && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => promptInstall()}
+          >
+            <Download size={14} /> Install Android App
+          </button>
+        )}
 
         <div className="login-footer">
           <Lock size={12} /> Private Broadcast Studio • Authorized Access Only

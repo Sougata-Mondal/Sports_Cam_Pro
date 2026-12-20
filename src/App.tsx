@@ -48,6 +48,7 @@ import { LoginPage } from './components/LoginPage';
 import { RemoteScorerPage } from './components/RemoteScorerPage';
 import { ViewerPage } from './components/ViewerPage';
 import { SyncedStudioPayload, useStudioSync } from './hooks/useStudioSync';
+import { usePwaInstall } from './hooks/usePwaInstall';
 
 type StudioTab = 'tournament' | 'scoring' | 'design' | 'live' | 'camera';
 type AppView = 'studio' | 'my-tournaments';
@@ -227,6 +228,7 @@ const CricketBroadcastStudio: React.FC<{
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [dbMode, setDbMode] = useState<'postgres' | 'local-file' | 'offline'>('offline');
   const [dbSyncing, setDbSyncing] = useState(false);
+  const { canInstall, promptInstall } = usePwaInstall();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
@@ -844,6 +846,15 @@ const CricketBroadcastStudio: React.FC<{
         </div>
 
         <div className="topbar-actions">
+          {canInstall && (
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => promptInstall()}
+              title="Install Bajrang Pro Cam as Android App"
+            >
+              <Download size={14} /> Install App
+            </button>
+          )}
           <span
             className={`status-pill ${
               dbMode === 'postgres' ? 'status-ok' : 'status-warn'
