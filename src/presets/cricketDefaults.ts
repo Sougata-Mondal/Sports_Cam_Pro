@@ -136,6 +136,14 @@ export function createDefaultVisualConfig(): ScoreboardVisualConfig {
 }
 
 
+export function isFirstInningsFinished(match: CricketMatchState | null): boolean {
+  if (!match || match.inningsNumber !== 1) return false;
+  const maxWkts = match.maxWickets || 10;
+  const allOut = match.innings.wickets >= maxWkts;
+  const oversDone = match.maxOvers > 0 && match.innings.legalBalls >= match.maxOvers * 6;
+  return allOut || oversDone;
+}
+
 export function evaluateSecondInningsResult(params: {
   inningsNumber: 1 | 2;
   targetRuns: number;
@@ -146,6 +154,7 @@ export function evaluateSecondInningsResult(params: {
   legalBalls: number;
   batTeam: CricketTeam;
   bowlTeam: CricketTeam;
+  superOverCount?: number;
 }): { finished: boolean; winnerTeamId?: string; resultText: string } | null {
   const {
     inningsNumber,
@@ -156,18 +165,22 @@ export function evaluateSecondInningsResult(params: {
     wickets,
     legalBalls,
     batTeam,
-    bowlTeam
+    bowlTeam,
+    superOverCount
   } = params;
 
   if (inningsNumber !== 2 || targetRuns <= 0) return null;
 
+  const isSuper = Boolean(superOverCount && superOverCount > 0);
   const firstRuns = targetRuns - 1;
   if (runs >= targetRuns) {
     const wktsLeft = Math.max(1, maxWickets + 1 - wickets);
     return {
       finished: true,
       winnerTeamId: batTeam.id,
-      resultText: `${batTeam.name} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`
+      resultText: isSuper
+        ? `${batTeam.name} won Super Over by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`
+        : `${batTeam.name} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`
     };
   }
 
@@ -179,13 +192,15 @@ export function evaluateSecondInningsResult(params: {
       return {
         finished: true,
         winnerTeamId: bowlTeam.id,
-        resultText: `${bowlTeam.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`
+        resultText: isSuper
+          ? `${bowlTeam.name} won Super Over by ${margin} ${margin === 1 ? 'run' : 'runs'}`
+          : `${bowlTeam.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`
       };
     }
     return {
       finished: true,
       winnerTeamId: undefined,
-      resultText: 'Match Tied'
+      resultText: isSuper ? 'Super Over Tied' : 'Match Tied'
     };
   }
 

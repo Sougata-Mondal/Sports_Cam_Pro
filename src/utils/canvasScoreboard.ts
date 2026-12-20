@@ -5,7 +5,10 @@ import {
   ScoreboardTheme,
   ScoreboardVisualConfig
 } from '../types/cricket';
-import { getPlayingPlayersForTeam } from '../presets/cricketDefaults';
+import {
+  getPlayingPlayersForTeam,
+  isFirstInningsFinished
+} from '../presets/cricketDefaults';
 
 interface ThemePalette {
   bg: string;
@@ -472,8 +475,11 @@ export function renderCricketOverlay(
   // 1. Top-Left Tournament Pill
   if (match && match.tournamentName.trim()) {
     ctx.save();
+    const superSuffix = match.superOverCount
+      ? `  •  SUPER OVER${match.superOverCount > 1 ? ` ${match.superOverCount}` : ''}`
+      : '';
     const stageSuffix = match.matchStage.trim() ? `  •  ${match.matchStage.toUpperCase()}` : '';
-    const label = `${match.tournamentName.toUpperCase()}${stageSuffix}`;
+    const label = `${match.tournamentName.toUpperCase()}${stageSuffix}${superSuffix}`;
     ctx.font = `700 ${Math.round(12 * unit)}px Inter, sans-serif`;
     const tw = Math.min(canvasW * 0.45, ctx.measureText(label).width + 26 * unit);
     const tx = Math.round(28 * unit);
@@ -720,6 +726,122 @@ export function renderCricketOverlay(
       ctx.fillText(tossLine, cx, y + boxH * 0.78);
 
       ctx.restore();
+    } else if (isFirstInningsFinished(match) && teamA && teamB) {
+      const isCorner = visual.template === 'corner-bug';
+      const boxW = Math.round((isCorner ? 480 : 1100) * s);
+      const boxH = Math.round((isCorner ? 116 : 86) * s);
+      const { x, y } = resolveOrigin(visual, canvasW, canvasH, boxW, boxH, overlay.showTicker);
+      bounds = { x, y, width: boxW, height: boxH };
+
+      ctx.save();
+      ctx.globalAlpha = visual.opacity;
+
+      drawRoundedRect(ctx, x, y, boxW, boxH, 10 * s);
+      ctx.fillStyle = palette.bg;
+      ctx.fill();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1.6 * s;
+      ctx.stroke();
+
+      const sideW = Math.round((isCorner ? 130 : 280) * s);
+      const targetRuns = match.innings.runs + 1;
+
+      // Left: 1st Innings Batting Team & Final Score
+      drawRoundedRect(ctx, x + 6 * s, y + 6 * s, sideW, boxH - 12 * s, 8 * s);
+      ctx.fillStyle = batTeam.primaryColor;
+      ctx.fill();
+      drawTeamBadge(
+        ctx,
+        x + 14 * s,
+        y + (boxH - (isCorner ? 34 : 44) * s) / 2,
+        (isCorner ? 34 : 44) * s,
+        batTeam
+      );
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round((isCorner ? 14 : 18) * s)}px Oswald, Inter, sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `${batTeam.shortName.toUpperCase()} ${match.innings.runs}/${match.innings.wickets}`,
+        x + (isCorner ? 54 : 66) * s,
+        y + boxH * 0.38,
+        sideW - (isCorner ? 60 : 74) * s
+      );
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = `600 ${Math.round((isCorner ? 11 : 12) * s)}px "JetBrains Mono", monospace`;
+      ctx.fillText(
+        `${formatOvers(match.innings.legalBalls)}/${match.maxOvers} OV`,
+        x + (isCorner ? 54 : 66) * s,
+        y + boxH * 0.68
+      );
+
+      // Right: Chasing Team & Target
+      const rx = x + boxW - sideW - 6 * s;
+      drawRoundedRect(ctx, rx, y + 6 * s, sideW, boxH - 12 * s, 8 * s);
+      ctx.fillStyle = bowlTeam.primaryColor;
+      ctx.fill();
+      drawTeamBadge(
+        ctx,
+        rx + sideW - (isCorner ? 42 : 52) * s,
+        y + (boxH - (isCorner ? 34 : 44) * s) / 2,
+        (isCorner ? 34 : 44) * s,
+        bowlTeam
+      );
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round((isCorner ? 14 : 18) * s)}px Oswald, Inter, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        bowlTeam.shortName.toUpperCase(),
+        rx + sideW - (isCorner ? 48 : 62) * s,
+        y + boxH * 0.38,
+        sideW - (isCorner ? 56 : 70) * s
+      );
+      ctx.fillStyle = '#fde047';
+      ctx.font = `700 ${Math.round((isCorner ? 11 : 13) * s)}px "JetBrains Mono", monospace`;
+      ctx.fillText(
+        `TARGET ${targetRuns}`,
+        rx + sideW - (isCorner ? 48 : 62) * s,
+        y + boxH * 0.68
+      );
+
+      // Center: Tournament Details + Innings Break + Target Equation
+      const cx = x + boxW / 2;
+      const centerMaxW = Math.max(120 * s, boxW - sideW * 2 - 28 * s);
+      const tourParts = [
+        match.tournamentName,
+        match.matchStage,
+        match.superOverCount
+          ? match.superOverCount > 1
+            ? `SUPER OVER ${match.superOverCount}`
+            : 'SUPER OVER'
+          : '',
+        `${match.maxOvers} OV`,
+        match.venue
+      ]
+        .filter(Boolean)
+        .join('  •  ');
+      ctx.fillStyle = palette.mutedText;
+      ctx.font = `700 ${Math.round((isCorner ? 10 : 12) * s)}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(tourParts.toUpperCase(), cx, y + boxH * 0.23, centerMaxW);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round((isCorner ? 16 : 21) * s)}px Oswald, Inter, sans-serif`;
+      ctx.fillText(
+        `${match.superOverCount ? 'SUPER OVER  •  ' : ''}INNINGS BREAK`,
+        cx,
+        y + boxH * 0.5,
+        centerMaxW
+      );
+
+      const needLine = `${bowlTeam.name.toUpperCase()} NEED ${targetRuns} ${
+        targetRuns === 1 ? 'RUN' : 'RUNS'
+      }${match.maxOvers > 0 ? ` IN ${match.maxOvers * 6} BALLS` : ''} TO WIN`;
+      ctx.fillStyle = '#fb923c';
+      ctx.font = `700 ${Math.round((isCorner ? 10 : 13) * s)}px Inter, sans-serif`;
+      ctx.fillText(needLine, cx, y + boxH * 0.78, centerMaxW);
+
+      ctx.restore();
     } else {
       const oversFloat = match.innings.legalBalls / 6;
       const crr = oversFloat > 0 ? (match.innings.runs / oversFloat).toFixed(2) : '0.00';
@@ -813,7 +935,13 @@ export function renderCricketOverlay(
       ctx.font = `700 ${Math.round(15 * s)}px Inter, sans-serif`;
       ctx.fillText(bowlerLine, bowlX + 30 * s, y + 26 * s);
 
-      ctx.fillStyle = match.resultMessage ? '#4ade80' : match.targetRuns > 0 ? '#fde047' : palette.accent;
+      ctx.fillStyle = match.resultMessage
+        ? match.resultWinnerId
+          ? '#4ade80'
+          : '#fbbf24'
+        : match.targetRuns > 0
+        ? '#fde047'
+        : palette.accent;
       ctx.font = `700 ${Math.round(13 * s)}px Inter, sans-serif`;
       const resultStagePrefix = match.matchStage.trim()
         ? `${match.matchStage.toUpperCase()}  •  `
@@ -836,7 +964,7 @@ export function renderCricketOverlay(
         const up = b.toUpperCase();
         const isW = up === 'W';
         const isBoundary = b === '4' || b === '6';
-        const isExtra = up === 'WD' || up === 'NB';
+        const isExtra = up.startsWith('WD') || up.startsWith('NB') || up.startsWith('B');
 
         ctx.beginPath();
         ctx.arc(bx + 15 * s, by + 15 * s, 14 * s, 0, Math.PI * 2);
@@ -850,10 +978,18 @@ export function renderCricketOverlay(
         ctx.fill();
 
         ctx.fillStyle = isW || isBoundary || isExtra ? '#ffffff' : palette.text;
-        ctx.font = `700 ${Math.round(12 * s)}px "JetBrains Mono", monospace`;
+        const ballFontPx =
+          b.length >= 5
+            ? Math.round(8 * s)
+            : b.length === 4
+            ? Math.round(9 * s)
+            : b.length === 3
+            ? Math.round(10 * s)
+            : Math.round(12 * s);
+        ctx.font = `700 ${ballFontPx}px "JetBrains Mono", monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(b, bx + 15 * s, by + 16 * s);
+        ctx.fillText(b, bx + 15 * s, by + 16 * s, 26 * s);
       });
     } else if (visual.template === 'corner-bug') {
       const boxW = Math.round(410 * s);
@@ -904,7 +1040,13 @@ export function renderCricketOverlay(
       ctx.fillStyle = palette.accent;
       ctx.font = `600 ${Math.round(12 * s)}px Inter, sans-serif`;
       ctx.fillText(bowlerLine, x + boxW - 14 * s, y + 71 * s);
-      ctx.fillStyle = match.resultMessage ? '#4ade80' : match.targetRuns > 0 ? '#fde047' : palette.mutedText;
+      ctx.fillStyle = match.resultMessage
+        ? match.resultWinnerId
+          ? '#4ade80'
+          : '#fbbf24'
+        : match.targetRuns > 0
+        ? '#fde047'
+        : palette.mutedText;
       ctx.fillText(
         match.resultMessage
           ? `${match.matchStage ? `${match.matchStage} • ` : ''}${match.resultMessage}`

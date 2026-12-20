@@ -99,6 +99,9 @@ export interface BallEvent {
   bowlerId: string;
   wasFour: boolean;
   wasSix: boolean;
+  extraWides?: number;
+  extraNoBalls?: number;
+  extraByes?: number;
 }
 
 export interface InningsState {
@@ -161,6 +164,10 @@ export interface CricketMatchState {
   matchStatusText: string; // e.g. "1ST INNINGS" or "2ND INNINGS • CHASE" or "MATCH COMPLETE"
   resultWinnerId?: string;
   resultMessage?: string;
+  superOverCount?: number;
+  mainMatchMaxOvers?: number;
+  mainMatchInnings1?: InningsSnapshot;
+  mainMatchInnings2?: InningsSnapshot;
 }
 
 export interface ScoreboardVisualConfig {

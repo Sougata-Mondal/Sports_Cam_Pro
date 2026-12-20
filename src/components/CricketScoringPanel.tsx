@@ -12,12 +12,14 @@ import {
   BallEvent,
   CricketMatchState,
   CricketTeam,
+  InningsSnapshot,
   OverlayConfig
 } from '../types/cricket';
 import { formatOvers } from '../utils/canvasScoreboard';
 import {
   evaluateSecondInningsResult,
-  getPlayingPlayersForTeam
+  getPlayingPlayersForTeam,
+  isFirstInningsFinished
 } from '../presets/cricketDefaults';
 import { SoundCue } from '../utils/soundEffects';
 
@@ -52,6 +54,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   onTriggerSfx
 }) => {
   const [manualWinnerId, setManualWinnerId] = useState<'AUTO' | string>('AUTO');
+  const [noBallRunTarget, setNoBallRunTarget] = useState<'batter' | 'extra'>('batter');
 
   if (!match || !teamA || !teamB) {
     return (
@@ -75,6 +78,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   const bowlTeam = match.innings.bowlingTeamId === teamA.id ? teamA : teamB;
   const activeBatPlayers = getPlayingPlayersForTeam(match, batTeam);
   const activeBowlPlayers = getPlayingPlayersForTeam(match, bowlTeam);
+  const firstInningsDone = isFirstInningsFinished(match);
+  const isInningsLocked = firstInningsDone || Boolean(match.resultMessage);
 
   const oversFloat = match.innings.legalBalls / 6;
   const crr = oversFloat > 0 ? (match.innings.runs / oversFloat).toFixed(2) : '0.00';
@@ -88,6 +93,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     isWicket?: boolean;
     extraType?: 'wide' | 'noball' | 'bye';
   }) => {
+    if (isInningsLocked) return;
     const isWicket = Boolean(opts.isWicket);
     const wasFour = opts.runsToBatter === 4;
     const wasSix = opts.runsToBatter === 6;
@@ -111,7 +117,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       wickets: nextTeamWickets,
       legalBalls: nextTeamLegalBalls,
       batTeam,
-      bowlTeam
+      bowlTeam,
+      superOverCount: match.superOverCount
     });
 
     onUpdateMatch((prev) => {
@@ -136,10 +143,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         maidens: 0
       };
 
+      const isBatterBallFaced = opts.isLegalBall || opts.extraType === 'noball';
       const nextBatter = {
         ...curBatter,
         runs: curBatter.runs + opts.runsToBatter,
-        balls: curBatter.balls + (opts.isLegalBall ? 1 : 0),
+        balls: curBatter.balls + (isBatterBallFaced ? 1 : 0),
         fours: curBatter.fours + (wasFour ? 1 : 0),
         sixes: curBatter.sixes + (wasSix ? 1 : 0),
         isOut: isWicket ? true : curBatter.isOut
@@ -155,10 +163,20 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       const nextLegalBalls = inn.legalBalls + (opts.isLegalBall ? 1 : 0);
       const overCompleted = opts.isLegalBall && nextLegalBalls > 0 && nextLegalBalls % 6 === 0;
 
-      // Rotate strike on odd batter/bye runs, then rotate again if over completed
+      // Rotate strike on odd completed runs, then rotate again if over completed
       let nextStriker = strikerId;
       let nextNonStriker = nonStrikerId;
-      if (opts.runsToBatter % 2 === 1 || (opts.extraType === 'bye' && opts.runsToTeam % 2 === 1)) {
+      const strikeSwapOnRuns =
+        opts.extraType === 'wide'
+          ? (opts.runsToTeam - 1) % 2 === 1
+          : opts.extraType === 'noball'
+          ? opts.runsToBatter > 0
+            ? opts.runsToBatter % 2 === 1
+            : (opts.runsToTeam - 1) % 2 === 1
+          : opts.extraType === 'bye'
+          ? opts.runsToTeam % 2 === 1
+          : opts.runsToBatter % 2 === 1;
+      if (strikeSwapOnRuns) {
         [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
       }
       if (overCompleted) {
@@ -178,6 +196,15 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         }
       }
 
+      const addedWides = opts.extraType === 'wide' ? opts.runsToTeam : 0;
+      const addedNoBalls = opts.extraType === 'noball' ? 1 : 0;
+      const addedByes =
+        opts.extraType === 'bye'
+          ? opts.runsToTeam
+          : opts.extraType === 'noball'
+          ? Math.max(0, opts.runsToTeam - 1 - opts.runsToBatter)
+          : 0;
+
       const event: BallEvent = {
         label: opts.label,
         runsToTeam: opts.runsToTeam,
@@ -189,7 +216,10 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         nonStrikerId,
         bowlerId,
         wasFour,
-        wasSix
+        wasSix,
+        extraWides: addedWides,
+        extraNoBalls: addedNoBalls,
+        extraByes: addedByes
       };
 
       return {
@@ -204,9 +234,9 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           wickets: Math.min(prev.maxWickets || 10, inn.wickets + (isWicket ? 1 : 0)),
           legalBalls: nextLegalBalls,
           extras: {
-            wides: inn.extras.wides + (opts.extraType === 'wide' ? opts.runsToTeam : 0),
-            noBalls: inn.extras.noBalls + (opts.extraType === 'noball' ? 1 : 0),
-            byes: inn.extras.byes + (opts.extraType === 'bye' ? opts.runsToTeam : 0)
+            wides: inn.extras.wides + addedWides,
+            noBalls: inn.extras.noBalls + addedNoBalls,
+            byes: inn.extras.byes + addedByes
           },
           strikerId: nextStriker,
           nonStrikerId: nextNonStriker,
@@ -225,10 +255,19 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     });
 
     if (autoResult && !match.resultMessage) {
-      const stageResult = [match.matchStage, autoResult.resultText]
+      const isTie = !autoResult.winnerTeamId;
+      const stageResult = [
+        match.matchStage,
+        isTie ? 'Scores level — Super Over option ready' : autoResult.resultText
+      ]
         .filter(Boolean)
         .join('  •  ');
-      onTriggerBanner('MATCH RESULT', stageResult, '#16a34a', 'scorecard-swipe');
+      onTriggerBanner(
+        isTie ? 'MATCH TIED!' : 'MATCH RESULT',
+        stageResult,
+        isTie ? '#f59e0b' : '#16a34a',
+        'scorecard-swipe'
+      );
     } else if (isWicket) {
       onTriggerBanner(
         'WICKET!',
@@ -270,10 +309,13 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
 
       const nextBatterStats = { ...inn.batterStats };
       if (bStat) {
+        const wasNoBall =
+          (last.extraNoBalls ?? 0) > 0 || last.label.toUpperCase().startsWith('NB');
+        const wasBatterBallFaced = last.isLegalBall || wasNoBall;
         nextBatterStats[last.strikerId] = {
           ...bStat,
           runs: Math.max(0, bStat.runs - last.runsToBatter),
-          balls: Math.max(0, bStat.balls - (last.isLegalBall ? 1 : 0)),
+          balls: Math.max(0, bStat.balls - (wasBatterBallFaced ? 1 : 0)),
           fours: Math.max(0, bStat.fours - (last.wasFour ? 1 : 0)),
           sixes: Math.max(0, bStat.sixes - (last.wasSix ? 1 : 0)),
           isOut: last.isWicket ? false : bStat.isOut
@@ -290,14 +332,41 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         };
       }
 
+      const extraWides =
+        last.extraWides ?? (last.label.toUpperCase().startsWith('WD') ? last.runsToTeam : 0);
+      const extraNoBalls =
+        last.extraNoBalls ?? (last.label.toUpperCase().startsWith('NB') ? 1 : 0);
+      const extraByes =
+        last.extraByes ??
+        (!last.isWicket &&
+        last.label.toUpperCase().startsWith('B') &&
+        last.runsToBatter === 0 &&
+        last.runsToBowler === 0 &&
+        last.runsToTeam > 0
+          ? last.runsToTeam
+          : 0);
+
+      const restoredStatus =
+        prev.inningsNumber === 2 && prev.targetRuns > 0
+          ? `${prev.superOverCount ? 'SUPER OVER • ' : ''}TARGET ${prev.targetRuns}`
+          : `${prev.superOverCount ? 'SUPER OVER • ' : ''}1ST INNINGS`;
+
       return {
         ...prev,
         phase: 'live',
+        matchStatusText: restoredStatus,
+        resultWinnerId: undefined,
+        resultMessage: undefined,
         innings: {
           ...inn,
           runs: Math.max(0, inn.runs - last.runsToTeam),
           wickets: Math.max(0, inn.wickets - (last.isWicket ? 1 : 0)),
           legalBalls: Math.max(0, inn.legalBalls - (last.isLegalBall ? 1 : 0)),
+          extras: {
+            wides: Math.max(0, inn.extras.wides - extraWides),
+            noBalls: Math.max(0, inn.extras.noBalls - extraNoBalls),
+            byes: Math.max(0, inn.extras.byes - extraByes)
+          },
           strikerId: last.strikerId,
           nonStrikerId: last.nonStrikerId,
           bowlerId: last.bowlerId,
@@ -308,6 +377,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         }
       };
     });
+    setOverlay((p) => (p.activeBanner ? { ...p, activeBanner: null } : p));
   };
 
   const startSecondInnings = () => {
@@ -332,7 +402,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         batterStats: prev.innings.batterStats,
         bowlerStats: prev.innings.bowlerStats
       },
-      matchStatusText: `TARGET ${newTarget}`,
+      matchStatusText: `${prev.superOverCount ? 'SUPER OVER • ' : ''}TARGET ${newTarget}`,
       innings: {
         battingTeamId: newBatTeam.id,
         bowlingTeamId: newBowlTeam.id,
@@ -353,27 +423,123 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         history: []
       }
     }));
-    onTriggerBanner('2ND INNINGS', `${newBatTeam.name} need ${newTarget} runs to win`, '#38bdf8');
+    setOverlay((p) => ({ ...p, hudMode: 'auto', activeBanner: null }));
+  };
+
+  const startSuperOver = () => {
+    const currentSnap: InningsSnapshot = {
+      battingTeamId: match.innings.battingTeamId,
+      bowlingTeamId: match.innings.bowlingTeamId,
+      runs: match.innings.runs,
+      wickets: match.innings.wickets,
+      legalBalls: match.innings.legalBalls,
+      batterStats: match.innings.batterStats,
+      bowlerStats: match.innings.bowlerStats
+    };
+    const soBatTeam = batTeam;
+    const soBowlTeam = bowlTeam;
+    const soBatPlayers = getPlayingPlayersForTeam(match, soBatTeam);
+    const soBowlPlayers = getPlayingPlayersForTeam(match, soBowlTeam);
+    const nextSuperOverCount = (match.superOverCount || 0) + 1;
+
+    onUpdateMatch((prev) => ({
+      ...prev,
+      phase: 'live',
+      superOverCount: nextSuperOverCount,
+      mainMatchMaxOvers: prev.mainMatchMaxOvers ?? prev.maxOvers,
+      mainMatchInnings1: prev.mainMatchInnings1 || prev.firstInnings,
+      mainMatchInnings2: prev.mainMatchInnings2 || currentSnap,
+      maxOvers: 1,
+      maxWickets: 2,
+      inningsNumber: 1,
+      targetRuns: 0,
+      firstInningsSummary: '',
+      firstInnings: undefined,
+      resultWinnerId: undefined,
+      resultMessage: undefined,
+      matchStatusText:
+        nextSuperOverCount > 1
+          ? `SUPER OVER ${nextSuperOverCount} • 1ST INNINGS`
+          : 'SUPER OVER • 1ST INNINGS',
+      innings: {
+        battingTeamId: soBatTeam.id,
+        bowlingTeamId: soBowlTeam.id,
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0,
+        extras: { wides: 0, noBalls: 0, byes: 0 },
+        strikerId: soBatPlayers[0]?.id || '',
+        nonStrikerId: soBatPlayers[1]?.id || soBatPlayers[0]?.id || '',
+        bowlerId:
+          soBowlPlayers.find((p) => p.role === 'BOWL')?.id ||
+          soBowlPlayers[soBowlPlayers.length - 1]?.id ||
+          soBowlPlayers[0]?.id ||
+          '',
+        recentBalls: [],
+        batterStats: {},
+        bowlerStats: {},
+        history: []
+      }
+    }));
+    setOverlay((p) => ({ ...p, hudMode: 'auto', activeBanner: null }));
   };
 
   const tossWinnerTeam = match.tossWinnerId === teamA.id ? teamA : teamB;
 
   return (
     <div className="panel-stack">
-      {/* Automatic Match Result Banner Card */}
-      {match.resultMessage && (
-        <div className="card card-accent" style={{ borderColor: '#22c55e' }}>
+      {/* 1st Innings Complete / Innings Break Card */}
+      {firstInningsDone && (
+        <div className="card card-accent" style={{ borderColor: '#f97316' }}>
           <div className="card-header">
-            <span style={{ color: '#4ade80' }}>
-              Match Finished{match.matchStage ? ` • ${match.matchStage}` : ''}
+            <span style={{ color: '#fb923c' }}>
+              {match.superOverCount ? 'Super Over • ' : ''}1st Innings Complete — Break
             </span>
-            <span className="status-pill status-ok">COMPLETE</span>
+            <span className="status-pill status-warn">INNINGS BREAK</span>
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: '#ffffff', marginBottom: 8 }}>
+            {bowlTeam.name} need {match.innings.runs + 1} runs
+            {match.maxOvers > 0 ? ` in ${match.maxOvers * 6} balls` : ''} to win
+          </div>
+          <button
+            className="btn btn-primary btn-sm"
+            style={{ width: '100%' }}
+            onClick={startSecondInnings}
+          >
+            <Play size={14} /> Start 2nd Innings (Chase)
+          </button>
+        </div>
+      )}
+
+      {/* Automatic Match Result / Tie Banner Card */}
+      {match.resultMessage && (
+        <div
+          className="card card-accent"
+          style={{ borderColor: match.resultWinnerId ? '#22c55e' : '#f59e0b' }}
+        >
+          <div className="card-header">
+            <span style={{ color: match.resultWinnerId ? '#4ade80' : '#fbbf24' }}>
+              {match.resultWinnerId ? 'Match Finished' : 'Match Tied'}
+              {match.matchStage ? ` • ${match.matchStage}` : ''}
+            </span>
+            <span className={`status-pill ${match.resultWinnerId ? 'status-ok' : 'status-warn'}`}>
+              {match.resultWinnerId ? 'COMPLETE' : 'TIED'}
+            </span>
           </div>
           <div style={{ fontSize: 15, fontWeight: 800, color: '#ffffff', marginBottom: 8 }}>
             {match.resultMessage}
           </div>
+          {!match.resultWinnerId && (
+            <button
+              className="btn btn-primary btn-sm"
+              style={{ width: '100%', marginBottom: 6 }}
+              onClick={startSuperOver}
+            >
+              <Play size={14} /> Start Super Over (1 Over • 2 Wkts)
+            </button>
+          )}
           <button
-            className="btn btn-primary btn-sm"
+            className={`btn ${match.resultWinnerId ? 'btn-primary' : 'btn-secondary'} btn-sm`}
             style={{ width: '100%' }}
             onClick={() => onFinishMatch(match.resultWinnerId, match.resultMessage!)}
           >
@@ -557,6 +723,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         <div className="ball-grid">
           <button
             className="btn btn-secondary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '0', runsToTeam: 0, runsToBatter: 0, runsToBowler: 0, isLegalBall: true })
             }
@@ -565,6 +732,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-secondary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '1', runsToTeam: 1, runsToBatter: 1, runsToBowler: 1, isLegalBall: true })
             }
@@ -573,6 +741,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-secondary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '2', runsToTeam: 2, runsToBatter: 2, runsToBowler: 2, isLegalBall: true })
             }
@@ -581,6 +750,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-secondary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '3', runsToTeam: 3, runsToBatter: 3, runsToBowler: 3, isLegalBall: true })
             }
@@ -589,6 +759,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-primary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '4', runsToTeam: 4, runsToBatter: 4, runsToBowler: 4, isLegalBall: true })
             }
@@ -597,6 +768,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-primary btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({ label: '6', runsToTeam: 6, runsToBatter: 6, runsToBowler: 6, isLegalBall: true })
             }
@@ -605,6 +777,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
           <button
             className="btn btn-warning btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({
                 label: 'WD',
@@ -616,10 +789,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
               })
             }
           >
-            Wide (+1)
+            Only Wide (+1)
           </button>
           <button
             className="btn btn-warning btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({
                 label: 'NB',
@@ -631,10 +805,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
               })
             }
           >
-            No Ball (+1)
+            Only No Ball (+1)
           </button>
           <button
             className="btn btn-danger btn-sm"
+            disabled={isInningsLocked}
             onClick={() =>
               recordBall({
                 label: 'W',
@@ -650,37 +825,115 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
         </div>
 
-        <div className="row-2 mt-sm">
-          <button
-            className="btn btn-secondary btn-xs"
-            onClick={() =>
-              recordBall({
-                label: 'B1',
-                runsToTeam: 1,
-                runsToBatter: 0,
-                runsToBowler: 0,
-                isLegalBall: true,
-                extraType: 'bye'
-              })
-            }
-          >
-            Bye / LB (+1)
-          </button>
-          <button
-            className="btn btn-secondary btn-xs"
-            onClick={() =>
-              recordBall({
-                label: 'NB+4',
-                runsToTeam: 5,
-                runsToBatter: 4,
-                runsToBowler: 5,
-                isLegalBall: false,
-                extraType: 'noball'
-              })
-            }
-          >
-            No Ball + 4 (5)
-          </button>
+        {/* 1. Wide + 1/2/3/4 (No batter run) */}
+        <div className="mt-sm">
+          <div className="muted-note" style={{ marginBottom: 4 }}>
+            Wide + Runs (No Batter Run)
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            {[1, 2, 3, 4].map((r) => (
+              <button
+                key={`wd-${r}`}
+                className="btn btn-warning btn-xs"
+                disabled={isInningsLocked}
+                onClick={() =>
+                  recordBall({
+                    label: `WD+${r}`,
+                    runsToTeam: 1 + r,
+                    runsToBatter: 0,
+                    runsToBowler: 1 + r,
+                    isLegalBall: false,
+                    extraType: 'wide'
+                  })
+                }
+              >
+                WD+{r} ({1 + r})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. No Ball + 1/2/3/4 (Batter Run OR Extra Run) */}
+        <div className="mt-sm">
+          <div className="row-between" style={{ marginBottom: 4 }}>
+            <span className="muted-note">No Ball + Runs</span>
+            <div className="mini-btns">
+              <button
+                type="button"
+                className={`chip chip-sm ${noBallRunTarget === 'batter' ? 'chip-active' : ''}`}
+                onClick={() => setNoBallRunTarget('batter')}
+              >
+                Batter Run
+              </button>
+              <button
+                type="button"
+                className={`chip chip-sm ${noBallRunTarget === 'extra' ? 'chip-active' : ''}`}
+                onClick={() => setNoBallRunTarget('extra')}
+              >
+                Extra Run
+              </button>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            {[1, 2, 3, 4].map((r) => (
+              <button
+                key={`nb-${noBallRunTarget}-${r}`}
+                className="btn btn-warning btn-xs"
+                disabled={isInningsLocked}
+                onClick={() =>
+                  recordBall(
+                    noBallRunTarget === 'batter'
+                      ? {
+                          label: `NB+${r}`,
+                          runsToTeam: 1 + r,
+                          runsToBatter: r,
+                          runsToBowler: 1 + r,
+                          isLegalBall: false,
+                          extraType: 'noball'
+                        }
+                      : {
+                          label: `NB+E${r}`,
+                          runsToTeam: 1 + r,
+                          runsToBatter: 0,
+                          runsToBowler: 1,
+                          isLegalBall: false,
+                          extraType: 'noball'
+                        }
+                  )
+                }
+              >
+                NB+{r} ({noBallRunTarget === 'batter' ? 'Bat' : 'Ext'})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 4. Bye / Leg Bye + 1/2/3/4 (No batter run) */}
+        <div className="mt-sm">
+          <div className="muted-note" style={{ marginBottom: 4 }}>
+            Bye / Leg Bye (No Batter Run)
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            {[1, 2, 3, 4].map((r) => (
+              <button
+                key={`bye-${r}`}
+                className="btn btn-secondary btn-xs"
+                disabled={isInningsLocked}
+                onClick={() =>
+                  recordBall({
+                    label: `B${r}`,
+                    runsToTeam: r,
+                    runsToBatter: 0,
+                    runsToBowler: 0,
+                    isLegalBall: true,
+                    extraType: 'bye'
+                  })
+                }
+              >
+                B/LB +{r}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="recent-balls-strip mt-sm">
@@ -820,12 +1073,18 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
               const firstRuns = match.targetRuns - 1;
               if (match.innings.runs >= match.targetRuns) {
                 winnerId = batTeam.id;
-                resultText = `${batTeam.name} won by ${Math.max(1, 10 - match.innings.wickets)} wickets`;
+                const wktsLeft = Math.max(1, (match.maxWickets || 10) + 1 - match.innings.wickets);
+                resultText = match.superOverCount
+                  ? `${batTeam.name} won Super Over by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`
+                  : `${batTeam.name} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`;
               } else if (match.innings.runs < firstRuns) {
                 winnerId = bowlTeam.id;
-                resultText = `${bowlTeam.name} won by ${firstRuns - match.innings.runs} runs`;
+                const margin = firstRuns - match.innings.runs;
+                resultText = match.superOverCount
+                  ? `${bowlTeam.name} won Super Over by ${margin} ${margin === 1 ? 'run' : 'runs'}`
+                  : `${bowlTeam.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`;
               } else {
-                resultText = 'Match Tied';
+                resultText = match.superOverCount ? 'Super Over Tied' : 'Match Tied';
               }
             }
             setManualWinnerId('AUTO');
@@ -834,6 +1093,15 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         >
           <CheckCircle2 size={14} /> Finish &amp; Save Match to My Tournaments
         </button>
+        {match.inningsNumber === 2 && match.targetRuns > 0 && match.innings.runs === match.targetRuns - 1 && (
+          <button
+            className="btn btn-secondary btn-sm mt-sm"
+            style={{ width: '100%' }}
+            onClick={startSuperOver}
+          >
+            <Play size={14} /> Start Super Over (1 Over • 2 Wkts)
+          </button>
+        )}
       </div>
     </div>
   );

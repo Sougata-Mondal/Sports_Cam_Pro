@@ -24,7 +24,8 @@ import {
   createDefaultVisualConfig,
   createMatchFromTeams,
   evaluateSecondInningsResult,
-  getPlayingPlayersForTeam
+  getPlayingPlayersForTeam,
+  isFirstInningsFinished
 } from './presets/cricketDefaults';
 import {
   CricketMatchState,
@@ -496,7 +497,15 @@ const CricketBroadcastStudio: React.FC<{
 
   const quickBall = useCallback(
     (runs: number, isWicket = false) => {
-      if (!match || !batTeam || !bowlTeam) return;
+      if (
+        !match ||
+        !batTeam ||
+        !bowlTeam ||
+        isFirstInningsFinished(match) ||
+        match.resultMessage
+      ) {
+        return;
+      }
       const nextTeamRuns = match.innings.runs + runs;
       const nextTeamWickets = Math.min(
         match.maxWickets || 10,
@@ -512,7 +521,8 @@ const CricketBroadcastStudio: React.FC<{
         wickets: nextTeamWickets,
         legalBalls: nextTeamLegalBalls,
         batTeam,
-        bowlTeam
+        bowlTeam,
+        superOverCount: match.superOverCount
       });
 
       setMatch((prev) => {
@@ -609,10 +619,19 @@ const CricketBroadcastStudio: React.FC<{
       });
 
       if (autoResult && !match.resultMessage) {
-        const stageResult = [match.matchStage, autoResult.resultText]
+        const isTie = !autoResult.winnerTeamId;
+        const stageResult = [
+          match.matchStage,
+          isTie ? 'Scores level — Super Over option ready' : autoResult.resultText
+        ]
           .filter(Boolean)
           .join('  •  ');
-        triggerBanner('MATCH RESULT', stageResult, '#16a34a', 'scorecard-swipe');
+        triggerBanner(
+          isTie ? 'MATCH TIED!' : 'MATCH RESULT',
+          stageResult,
+          isTie ? '#f59e0b' : '#16a34a',
+          'scorecard-swipe'
+        );
       } else if (isWicket) {
         triggerBanner('WICKET!', `${bowlTeam.name} breakthrough!`, '#dc2626', 'scorecard-swipe');
       } else if (runs === 6) {
@@ -732,15 +751,15 @@ const CricketBroadcastStudio: React.FC<{
       tournamentId: activeTournament.id,
       matchStage: match.matchStage,
       venue: match.venue,
-      maxOvers: match.maxOvers,
+      maxOvers: match.mainMatchMaxOvers ?? match.maxOvers,
       teamAId: teamA.id,
       teamBId: teamB.id,
       teamAName: teamA.name,
       teamBName: teamB.name,
       teamAShort: teamA.shortName,
       teamBShort: teamB.shortName,
-      innings1: match.firstInnings ? match.firstInnings : currentSnap,
-      innings2: match.firstInnings ? currentSnap : undefined,
+      innings1: match.mainMatchInnings1 || (match.firstInnings ? match.firstInnings : currentSnap),
+      innings2: match.mainMatchInnings2 || (match.firstInnings ? currentSnap : undefined),
       winnerTeamId,
       resultText,
       completedAt: new Date().toISOString()
