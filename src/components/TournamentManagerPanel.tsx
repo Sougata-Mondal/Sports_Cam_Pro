@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Crown,
@@ -16,9 +16,11 @@ import {
   CricketPlayer,
   CricketTeam,
   CricketTournament,
-  PlayerRole
+  PlayerRole,
+  RoundRobinCount,
+  TournamentStructure
 } from '../types/cricket';
-import { makeId } from '../presets/cricketDefaults';
+import { getEliminatedTeamIds, makeId } from '../presets/cricketDefaults';
 
 interface TournamentManagerPanelProps {
   tournaments: CricketTournament[];
@@ -38,6 +40,15 @@ interface TournamentManagerPanelProps {
     matchStage: string;
     maxOvers: number;
     venue: string;
+    playingTeamAIds: string[];
+    playingTeamBIds: string[];
+  }) => void;
+  onPreviewUpcomingMatch?: (params: {
+    teamAName: string;
+    teamBName: string;
+    matchStage: string;
+    maxOvers: number;
+    tournamentName: string;
   }) => void;
 }
 
@@ -45,8 +56,31 @@ const FORMAT_OVERS: Record<CricketFormat, number> = {
   T10: 10,
   T20: 20,
   ODI: 50,
-  CUSTOM: 12
+  CUSTOM: 0
 };
+
+const KNOCKOUT_TEAM_COUNTS = [8, 16];
+const LEAGUE_TEAM_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const PLAYER_COUNT_OPTIONS = [7, 8, 9, 10, 11];
+
+const LEAGUE_MATCH_TYPES = [
+  'League Match',
+  'Qualifier 1',
+  'Eliminator',
+  'Qualifier 2',
+  'Final'
+];
+
+const KNOCKOUT_MATCH_TYPES = [
+  'Quarter Final 1',
+  'Quarter Final 2',
+  'Quarter Final 3',
+  'Quarter Final 4',
+  'Semi Final 1',
+  'Semi Final 2',
+  'Final',
+  'Knockout Match'
+];
 
 function readLogoFile(file: File | undefined, cb: (dataUrl: string) => void) {
   if (!file) return;
@@ -67,11 +101,16 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
   onUpdateTournament,
   onDeleteTournament,
   onClearAllData,
-  onStartMatch
+  onStartMatch,
+  onPreviewUpcomingMatch
 }) => {
   const [creatingTournament, setCreatingTournament] = useState(!activeTournament);
   const [newTourName, setNewTourName] = useState('');
   const [newTourFormat, setNewTourFormat] = useState<CricketFormat>('T20');
+  const [newTourStructure, setNewTourStructure] = useState<TournamentStructure>('league');
+  const [newTourRoundRobin, setNewTourRoundRobin] = useState<RoundRobinCount>(1);
+  const [newTourMaxTeams, setNewTourMaxTeams] = useState<number>(4);
+  const [newTourPlayersPerTeam, setNewTourPlayersPerTeam] = useState<number>(11);
   const [newTourOvers, setNewTourOvers] = useState(20);
   const [newTourVenue, setNewTourVenue] = useState('');
 
@@ -100,8 +139,107 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
     activeMatchTeamAId || activeTournament?.teams[0]?.id || ''
   );
   const [tossDecision, setTossDecision] = useState<'bat' | 'bowl'>('bat');
-  const [matchStage, setMatchStage] = useState('');
-  const [matchOvers, setMatchOvers] = useState(activeTournament?.oversPerInnings || 20);
+  const [matchStage, setMatchStage] = useState(
+    activeTournament?.structure === 'knockout' ? 'Quarter Final 1' : 'League Match'
+  );
+  const [matchOversMode, setMatchOversMode] = useState<'DEFAULT' | CricketFormat>('DEFAULT');
+  const [matchOvers, setMatchOvers] = useState(activeTournament?.oversPerInnings ?? 20);
+
+  // Pre-match Same Playing vs Substitute state
+  const [lineupModeA, setLineupModeA] = useState<'same' | 'substitute'>('same');
+  const [lineupModeB, setLineupModeB] = useState<'same' | 'substitute'>('same');
+  const [playingIdsA, setPlayingIdsA] = useState<string[]>([]);
+  const [playingIdsB, setPlayingIdsB] = useState<string[]>([]);
+  const [subNameA, setSubNameA] = useState('');
+  const [subRoleA, setSubRoleA] = useState<PlayerRole>('BAT');
+  const [subNameB, setSubNameB] = useState('');
+  const [subRoleB, setSubRoleB] = useState<PlayerRole>('BAT');
+
+  const selectedTeam =
+    activeTournament?.teams.find((t) => t.id === editingTeamId) ||
+    activeTournament?.teams[0] ||
+    null;
+
+  const activeStructure: TournamentStructure = activeTournament?.structure || 'league';
+  const maxTeamsAllowed =
+    activeTournament?.maxTeams || (activeStructure === 'knockout' ? 8 : 8);
+  const maxPlayersAllowed = activeTournament?.playersPerTeam || 11;
+  const isTeamLimitReached = Boolean(
+    activeTournament && activeTournament.teams.length >= maxTeamsAllowed
+  );
+  const isSquadFull = Boolean(
+    selectedTeam && selectedTeam.players.length >= maxPlayersAllowed
+  );
+  const matchTypeOptions =
+    activeStructure === 'knockout' ? KNOCKOUT_MATCH_TYPES : LEAGUE_MATCH_TYPES;
+
+  const eliminatedSet = useMemo(
+    () => getEliminatedTeamIds(activeTournament),
+    [activeTournament]
+  );
+
+  const activeBracketTeams = useMemo(() => {
+    if (!activeTournament) return [];
+    if (activeStructure !== 'knockout') return activeTournament.teams;
+    return activeTournament.teams.filter((t) => !eliminatedSet.has(t.id));
+  }, [activeTournament, activeStructure, eliminatedSet]);
+
+  const matchTeamAObj = useMemo(
+    () => activeTournament?.teams.find((t) => t.id === matchTeamAId) || null,
+    [activeTournament, matchTeamAId]
+  );
+  const matchTeamBObj = useMemo(
+    () => activeTournament?.teams.find((t) => t.id === matchTeamBId) || null,
+    [activeTournament, matchTeamBId]
+  );
+
+  const hasTeamPlayedBefore = (teamId: string, team: CricketTeam | null) => {
+    if (!activeTournament || !team) return false;
+    if ((team.lastPlayingIds?.length || 0) > 0) return true;
+    return (activeTournament.matches || []).some(
+      (m) => m.teamAId === teamId || m.teamBId === teamId
+    );
+  };
+
+  const teamAPlayedBefore = hasTeamPlayedBefore(matchTeamAId, matchTeamAObj);
+  const teamBPlayedBefore = hasTeamPlayedBefore(matchTeamBId, matchTeamBObj);
+
+  const computeDefaultPlayingIds = (team: CricketTeam | null): string[] => {
+    if (!team) return [];
+    if (team.lastPlayingIds && team.lastPlayingIds.length > 0) {
+      const valid = team.lastPlayingIds.filter((id) =>
+        team.players.some((p) => p.id === id)
+      );
+      if (valid.length > 0) return valid.slice(0, maxPlayersAllowed);
+    }
+    return team.players.slice(0, maxPlayersAllowed).map((p) => p.id);
+  };
+
+  useEffect(() => {
+    setLineupModeA('same');
+    setPlayingIdsA(computeDefaultPlayingIds(matchTeamAObj));
+  }, [matchTeamAId, activeTournament?.id, maxPlayersAllowed]);
+
+  useEffect(() => {
+    setLineupModeB('same');
+    setPlayingIdsB(computeDefaultPlayingIds(matchTeamBObj));
+  }, [matchTeamBId, activeTournament?.id, maxPlayersAllowed]);
+
+  useEffect(() => {
+    if (!activeTournament) return;
+    if (matchOversMode === 'DEFAULT') {
+      setMatchOvers(activeTournament.oversPerInnings);
+    }
+  }, [activeTournament?.id, activeTournament?.oversPerInnings, matchOversMode]);
+
+  useEffect(() => {
+    if (!activeTournament) return;
+    const validOptions =
+      activeTournament.structure === 'knockout' ? KNOCKOUT_MATCH_TYPES : LEAGUE_MATCH_TYPES;
+    if (!validOptions.includes(matchStage)) {
+      setMatchStage(validOptions[0]);
+    }
+  }, [activeTournament?.id, activeTournament?.structure, matchStage]);
 
   useEffect(() => {
     if (!activeTournament) {
@@ -117,22 +255,26 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
     if (!teams.some((t) => t.id === editingTeamId)) {
       setEditingTeamId(teams[0]?.id || '');
     }
-    if (!teams.some((t) => t.id === matchTeamAId)) {
-      setMatchTeamAId(teams[0]?.id || '');
-    }
-    if (!teams.some((t) => t.id === matchTeamBId)) {
-      setMatchTeamBId(teams[1]?.id || teams[0]?.id || '');
-    }
-    if (!teams.some((t) => t.id === tossWinnerId)) {
-      setTossWinnerId(teams[0]?.id || '');
-    }
-    setMatchOvers(activeTournament.oversPerInnings);
-  }, [activeTournament, editingTeamId, matchTeamAId, matchTeamBId, tossWinnerId]);
 
-  const selectedTeam =
-    activeTournament?.teams.find((t) => t.id === editingTeamId) ||
-    activeTournament?.teams[0] ||
-    null;
+    const selectable =
+      activeTournament.structure === 'knockout'
+        ? teams.filter((t) => !eliminatedSet.has(t.id))
+        : teams;
+
+    if (!selectable.some((t) => t.id === matchTeamAId)) {
+      setMatchTeamAId(selectable[0]?.id || '');
+    }
+    if (!selectable.some((t) => t.id === matchTeamBId) || matchTeamBId === matchTeamAId) {
+      const nextA = selectable.some((x) => x.id === matchTeamAId)
+        ? matchTeamAId
+        : selectable[0]?.id;
+      const other = selectable.find((t) => t.id !== nextA);
+      setMatchTeamBId(other?.id || selectable[1]?.id || selectable[0]?.id || '');
+    }
+    if (!selectable.some((t) => t.id === tossWinnerId)) {
+      setTossWinnerId(selectable[0]?.id || '');
+    }
+  }, [activeTournament, editingTeamId, matchTeamAId, matchTeamBId, tossWinnerId, eliminatedSet]);
 
   const handleCreateTournament = () => {
     const name = newTourName.trim();
@@ -141,7 +283,12 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
       id: makeId('tour'),
       name,
       format: newTourFormat,
-      oversPerInnings: Math.max(1, newTourOvers),
+      structure: newTourStructure,
+      roundRobinCount: newTourStructure === 'league' ? newTourRoundRobin : undefined,
+      maxTeams: newTourMaxTeams,
+      playersPerTeam: newTourPlayersPerTeam,
+      eliminatedTeamIds: [],
+      oversPerInnings: Math.max(0, newTourOvers),
       venue: newTourVenue.trim(),
       teams: [],
       createdAt: new Date().toISOString()
@@ -163,6 +310,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
   const handleCreateTeam = () => {
     if (!activeTournament || !newTeamName.trim()) return;
+    if (activeTournament.teams.length >= maxTeamsAllowed) return;
     const cleanName = newTeamName.trim();
     const fallbackShort = cleanName
       .replace(/[^a-zA-Z0-9]/g, '')
@@ -206,6 +354,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
   const handleAddPlayer = () => {
     if (!selectedTeam || !newPlayerName.trim()) return;
+    if (selectedTeam.players.length >= maxPlayersAllowed) return;
     const player: CricketPlayer = {
       id: makeId('p'),
       name: newPlayerName.trim(),
@@ -220,10 +369,13 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
   const handleBulkAddPlayers = () => {
     if (!selectedTeam || !bulkPlayersText.trim()) return;
+    const remaining = Math.max(0, maxPlayersAllowed - selectedTeam.players.length);
+    if (remaining === 0) return;
     const names = bulkPlayersText
       .split(/[\n,]+/)
       .map((s) => s.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .slice(0, remaining);
     if (names.length === 0) return;
 
     const added: CricketPlayer[] = names.map((name) => ({
@@ -237,6 +389,47 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
     }));
     setBulkPlayersText('');
     setShowBulkAdd(false);
+  };
+
+  const handleToggleMatchPlayer = (
+    side: 'A' | 'B',
+    playerId: string
+  ) => {
+    const setter = side === 'A' ? setPlayingIdsA : setPlayingIdsB;
+    setter((prev) => {
+      if (prev.includes(playerId)) {
+        return prev.filter((id) => id !== playerId);
+      }
+      if (prev.length >= maxPlayersAllowed) {
+        return prev;
+      }
+      return [...prev, playerId];
+    });
+  };
+
+  const handleAddSubstitute = (side: 'A' | 'B') => {
+    const team = side === 'A' ? matchTeamAObj : matchTeamBObj;
+    const name = (side === 'A' ? subNameA : subNameB).trim();
+    const role = side === 'A' ? subRoleA : subRoleB;
+    if (!team || !name) return;
+
+    const newSub: CricketPlayer = {
+      id: makeId('p'),
+      name,
+      role
+    };
+
+    // Append substitute to permanent DB roster without deleting any previous player
+    updateTeam(team.id, (t) => ({
+      ...t,
+      players: [...t.players, newSub]
+    }));
+
+    const setter = side === 'A' ? setPlayingIdsA : setPlayingIdsB;
+    setter((prev) => (prev.length < maxPlayersAllowed ? [...prev, newSub.id] : prev));
+
+    if (side === 'A') setSubNameA('');
+    else setSubNameB('');
   };
 
   return (
@@ -266,6 +459,81 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 placeholder="Enter tournament name..."
               />
             </label>
+            <div className="row-2">
+              <label className="field">
+                <span>Tournament Type</span>
+                <select
+                  value={newTourStructure}
+                  onChange={(e) => {
+                    const st = e.target.value as TournamentStructure;
+                    setNewTourStructure(st);
+                    if (st === 'knockout') {
+                      if (!KNOCKOUT_TEAM_COUNTS.includes(newTourMaxTeams)) {
+                        setNewTourMaxTeams(8);
+                      }
+                    } else {
+                      if (!LEAGUE_TEAM_COUNTS.includes(newTourMaxTeams)) {
+                        setNewTourMaxTeams(4);
+                      }
+                    }
+                  }}
+                >
+                  <option value="league">League (Round Robin)</option>
+                  <option value="knockout">Knockout (Loser Eliminated)</option>
+                </select>
+              </label>
+              {newTourStructure === 'league' ? (
+                <label className="field">
+                  <span>Round Robin (Times)</span>
+                  <select
+                    value={newTourRoundRobin}
+                    onChange={(e) =>
+                      setNewTourRoundRobin(Number(e.target.value) as RoundRobinCount)
+                    }
+                  >
+                    <option value={1}>1 Time (Single)</option>
+                    <option value={2}>2 Times (Double)</option>
+                  </select>
+                </label>
+              ) : (
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  <span className="muted-note">
+                    Losing team in each match is knocked out automatically.
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="row-2">
+              <label className="field">
+                <span>Total Teams</span>
+                <select
+                  value={newTourMaxTeams}
+                  onChange={(e) => setNewTourMaxTeams(Number(e.target.value))}
+                >
+                  {(newTourStructure === 'knockout'
+                    ? KNOCKOUT_TEAM_COUNTS
+                    : LEAGUE_TEAM_COUNTS
+                  ).map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'Team' : 'Teams'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Players Per Team</span>
+                <select
+                  value={newTourPlayersPerTeam}
+                  onChange={(e) => setNewTourPlayersPerTeam(Number(e.target.value))}
+                >
+                  {PLAYER_COUNT_OPTIONS.map((n) => (
+                    <option key={n} value={n}>
+                      {n} Players
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="row-3">
               <label className="field">
                 <span>Format</span>
@@ -287,10 +555,10 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 <span>Overs</span>
                 <input
                   type="number"
-                  min={1}
+                  min={0}
                   max={90}
                   value={newTourOvers}
-                  onChange={(e) => setNewTourOvers(Number(e.target.value) || 10)}
+                  onChange={(e) => setNewTourOvers(Math.max(0, Number(e.target.value) || 0))}
                 />
               </label>
               <label className="field">
@@ -340,6 +608,95 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 />
               </label>
             </div>
+            <div className="row-2 mt-sm">
+              <label className="field">
+                <span>Tournament Type</span>
+                <select
+                  value={activeStructure}
+                  onChange={(e) => {
+                    const st = e.target.value as TournamentStructure;
+                    const validCounts =
+                      st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                    const nextMaxTeams = validCounts.includes(maxTeamsAllowed)
+                      ? maxTeamsAllowed
+                      : validCounts[0];
+                    onUpdateTournament({
+                      ...activeTournament,
+                      structure: st,
+                      maxTeams: nextMaxTeams,
+                      roundRobinCount: st === 'league' ? activeTournament.roundRobinCount || 1 : undefined
+                    });
+                  }}
+                >
+                  <option value="league">League (Round Robin)</option>
+                  <option value="knockout">Knockout (Elimination)</option>
+                </select>
+              </label>
+              {activeStructure === 'league' ? (
+                <label className="field">
+                  <span>Round Robin (Times)</span>
+                  <select
+                    value={activeTournament.roundRobinCount || 1}
+                    onChange={(e) =>
+                      onUpdateTournament({
+                        ...activeTournament,
+                        roundRobinCount: Number(e.target.value) as RoundRobinCount
+                      })
+                    }
+                  >
+                    <option value={1}>1 Time (Single)</option>
+                    <option value={2}>2 Times (Double)</option>
+                  </select>
+                </label>
+              ) : (
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  <span className="muted-note">
+                    {activeBracketTeams.length} active • {eliminatedSet.size} knocked out
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="row-2 mt-sm">
+              <label className="field">
+                <span>Total Teams Allowed</span>
+                <select
+                  value={maxTeamsAllowed}
+                  onChange={(e) =>
+                    onUpdateTournament({
+                      ...activeTournament,
+                      maxTeams: Number(e.target.value)
+                    })
+                  }
+                >
+                  {(activeStructure === 'knockout'
+                    ? KNOCKOUT_TEAM_COUNTS
+                    : LEAGUE_TEAM_COUNTS
+                  ).map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'Team' : 'Teams'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Players Per Team</span>
+                <select
+                  value={maxPlayersAllowed}
+                  onChange={(e) =>
+                    onUpdateTournament({
+                      ...activeTournament,
+                      playersPerTeam: Number(e.target.value)
+                    })
+                  }
+                >
+                  {PLAYER_COUNT_OPTIONS.map((n) => (
+                    <option key={n} value={n}>
+                      {n} Players
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="row-3 mt-sm">
               <label className="field">
                 <span>Format</span>
@@ -365,13 +722,13 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 <span>Default Overs</span>
                 <input
                   type="number"
-                  min={1}
+                  min={0}
                   max={90}
                   value={activeTournament.oversPerInnings}
                   onChange={(e) =>
                     onUpdateTournament({
                       ...activeTournament,
-                      oversPerInnings: Math.max(1, Number(e.target.value) || 20)
+                      oversPerInnings: Math.max(0, Number(e.target.value) || 0)
                     })
                   }
                 />
@@ -409,12 +766,20 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
       {activeTournament && (
         <div className="card">
           <div className="card-header">
-            <span><Shield size={14} /> Teams & Pre-Match Players</span>
+            <span>
+              <Shield size={14} /> Teams ({activeTournament.teams.length} / {maxTeamsAllowed})
+            </span>
             <button
               className="btn btn-secondary btn-xs"
+              disabled={!addingTeam && isTeamLimitReached}
               onClick={() => setAddingTeam((v) => !v)}
+              title={
+                isTeamLimitReached
+                  ? `Maximum ${maxTeamsAllowed} teams reached`
+                  : 'Add Team'
+              }
             >
-              <Plus size={12} /> {addingTeam ? 'Cancel' : 'Add Team'}
+              <Plus size={12} /> {addingTeam ? 'Cancel' : isTeamLimitReached ? 'Teams Full' : 'Add Team'}
             </button>
           </div>
 
@@ -486,19 +851,23 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
             </p>
           ) : (
             <div className="chip-grid">
-              {activeTournament.teams.map((team) => (
-                <button
-                  key={team.id}
-                  className={`chip chip-sm ${selectedTeam?.id === team.id ? 'chip-active' : ''}`}
-                  onClick={() => setEditingTeamId(team.id)}
-                >
-                  <span
-                    className="team-dot"
-                    style={{ backgroundColor: team.primaryColor }}
-                  />
-                  {team.shortName} ({team.players.length})
-                </button>
-              ))}
+              {activeTournament.teams.map((team) => {
+                const isOut = activeStructure === 'knockout' && eliminatedSet.has(team.id);
+                return (
+                  <button
+                    key={team.id}
+                    className={`chip chip-sm ${selectedTeam?.id === team.id ? 'chip-active' : ''}`}
+                    style={isOut ? { opacity: 0.6, borderColor: 'rgba(220,38,38,0.5)' } : undefined}
+                    onClick={() => setEditingTeamId(team.id)}
+                  >
+                    <span
+                      className="team-dot"
+                      style={{ backgroundColor: team.primaryColor }}
+                    />
+                    {team.shortName} ({team.players.length}){isOut ? ' • OUT' : ''}
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -610,41 +979,59 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
               <div className="roster-section mt-sm">
                 <div className="row-between">
                   <span className="roster-title">
-                    <Users size={12} /> Squad Players ({selectedTeam.players.length})
+                    <Users size={12} /> Squad Players ({selectedTeam.players.length} / {maxPlayersAllowed})
                   </span>
                   <button
                     className="btn btn-ghost btn-xs"
+                    disabled={isSquadFull && !showBulkAdd}
                     onClick={() => setShowBulkAdd((b) => !b)}
                   >
                     {showBulkAdd ? 'Single Add' : 'Bulk Paste Names'}
                   </button>
                 </div>
 
+                {isSquadFull && (
+                  <p className="muted-note mt-sm" style={{ color: '#fb923c' }}>
+                    Squad limit reached ({maxPlayersAllowed} players max per team). Remove a player to add another.
+                  </p>
+                )}
+
                 {showBulkAdd ? (
                   <div className="mt-sm">
                     <textarea
                       rows={4}
                       className="bulk-textarea"
+                      disabled={isSquadFull}
                       value={bulkPlayersText}
                       onChange={(e) => setBulkPlayersText(e.target.value)}
-                      placeholder="Paste player names (one per line or comma separated)"
+                      placeholder={`Paste up to ${Math.max(0, maxPlayersAllowed - selectedTeam.players.length)} player names (one per line or comma separated)`}
                     />
-                    <button className="btn btn-primary btn-xs mt-sm" onClick={handleBulkAddPlayers}>
-                      <UserPlus size={12} /> Add All Players to {selectedTeam.shortName}
+                    <button
+                      className="btn btn-primary btn-xs mt-sm"
+                      disabled={isSquadFull}
+                      onClick={handleBulkAddPlayers}
+                    >
+                      <UserPlus size={12} /> Add Players ({Math.max(0, maxPlayersAllowed - selectedTeam.players.length)} slots left)
                     </button>
                   </div>
                 ) : (
                   <div className="add-player-row mt-sm">
                     <input
                       type="text"
+                      disabled={isSquadFull}
                       value={newPlayerName}
                       onChange={(e) => setNewPlayerName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') handleAddPlayer();
                       }}
-                      placeholder="Add player name..."
+                      placeholder={
+                        isSquadFull
+                          ? `Max ${maxPlayersAllowed} players reached`
+                          : 'Add player name...'
+                      }
                     />
                     <select
+                      disabled={isSquadFull}
                       value={newPlayerRole}
                       onChange={(e) => setNewPlayerRole(e.target.value as PlayerRole)}
                     >
@@ -653,7 +1040,11 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                       <option value="AR">AR</option>
                       <option value="WK">WK</option>
                     </select>
-                    <button className="btn btn-primary btn-xs" onClick={handleAddPlayer}>
+                    <button
+                      className="btn btn-primary btn-xs"
+                      disabled={isSquadFull || !newPlayerName.trim()}
+                      onClick={handleAddPlayer}
+                    >
                       <Plus size={13} /> Add
                     </button>
                   </div>
@@ -744,6 +1135,10 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
             <p className="muted-note">
               Add at least 2 teams in this tournament to start a match.
             </p>
+          ) : activeStructure === 'knockout' && activeBracketTeams.length < 2 ? (
+            <p className="muted-note">
+              Only {activeBracketTeams.length} active team left in this Knockout tournament ({eliminatedSet.size} knocked out).
+            </p>
           ) : (
             <>
               <div className="row-2">
@@ -758,11 +1153,14 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                       }
                     }}
                   >
-                    {activeTournament.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.shortName})
-                      </option>
-                    ))}
+                    {activeTournament.teams.map((t) => {
+                      const isOut = activeStructure === 'knockout' && eliminatedSet.has(t.id);
+                      return (
+                        <option key={t.id} value={t.id} disabled={isOut}>
+                          {t.name} ({t.shortName}){isOut ? ' — Knocked Out' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </label>
                 <label className="field">
@@ -771,11 +1169,14 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                     value={matchTeamBId}
                     onChange={(e) => setMatchTeamBId(e.target.value)}
                   >
-                    {activeTournament.teams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.shortName})
-                      </option>
-                    ))}
+                    {activeTournament.teams.map((t) => {
+                      const isOut = activeStructure === 'knockout' && eliminatedSet.has(t.id);
+                      return (
+                        <option key={t.id} value={t.id} disabled={isOut}>
+                          {t.name} ({t.shortName}){isOut ? ' — Knocked Out' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </label>
               </div>
@@ -805,27 +1206,204 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 </label>
               </div>
 
+              <label className="field mt-sm">
+                <span>
+                  {activeStructure === 'knockout' ? 'Round / Stage' : 'Round / Match Type'}
+                </span>
+                <select
+                  value={matchStage}
+                  onChange={(e) => setMatchStage(e.target.value)}
+                >
+                  {matchTypeOptions.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <div className="row-2 mt-sm">
                 <label className="field">
-                  <span>Match Stage</span>
-                  <input
-                    type="text"
-                    value={matchStage}
-                    onChange={(e) => setMatchStage(e.target.value)}
-                    placeholder="e.g. MATCH 1 / SEMI FINAL / FINAL"
-                  />
+                  <span>Match Overs Type</span>
+                  <select
+                    value={matchOversMode}
+                    onChange={(e) => {
+                      const mode = e.target.value as 'DEFAULT' | CricketFormat;
+                      setMatchOversMode(mode);
+                      if (mode === 'DEFAULT') {
+                        setMatchOvers(activeTournament.oversPerInnings);
+                      } else {
+                        setMatchOvers(FORMAT_OVERS[mode]);
+                      }
+                    }}
+                  >
+                    <option value="DEFAULT">
+                      Tournament ({activeTournament.oversPerInnings})
+                    </option>
+                    <option value="T10">T10 (10)</option>
+                    <option value="T20">T20 (20)</option>
+                    <option value="ODI">ODI (50)</option>
+                    <option value="CUSTOM">Custom (0)</option>
+                  </select>
                 </label>
                 <label className="field">
                   <span>Overs</span>
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     max={90}
                     value={matchOvers}
-                    onChange={(e) => setMatchOvers(Math.max(1, Number(e.target.value) || 20))}
+                    onChange={(e) => {
+                      setMatchOversMode('CUSTOM');
+                      setMatchOvers(Math.max(0, Number(e.target.value) || 0));
+                    }}
                   />
                 </label>
               </div>
+
+              {/* Pre-Match Lineup & Substitute Check for Team A & Team B */}
+              {[
+                {
+                  side: 'A' as const,
+                  team: matchTeamAObj,
+                  playedBefore: teamAPlayedBefore,
+                  mode: lineupModeA,
+                  setMode: setLineupModeA,
+                  selectedIds: playingIdsA,
+                  subName: subNameA,
+                  setSubName: setSubNameA,
+                  subRole: subRoleA,
+                  setSubRole: setSubRoleA
+                },
+                {
+                  side: 'B' as const,
+                  team: matchTeamBObj,
+                  playedBefore: teamBPlayedBefore,
+                  mode: lineupModeB,
+                  setMode: setLineupModeB,
+                  selectedIds: playingIdsB,
+                  subName: subNameB,
+                  setSubName: setSubNameB,
+                  subRole: subRoleB,
+                  setSubRole: setSubRoleB
+                }
+              ].map((entry) => {
+                if (!entry.team || !entry.playedBefore) return null;
+                const t = entry.team;
+                return (
+                  <div key={`lineup-${entry.side}`} className="lineup-box mt-sm">
+                    <div className="row-between">
+                      <span className="roster-title">
+                        <Users size={12} /> {t.shortName} Playing {maxPlayersAllowed}
+                      </span>
+                      <div className="mini-btns">
+                        <button
+                          type="button"
+                          className={`chip chip-sm ${entry.mode === 'same' ? 'chip-active' : ''}`}
+                          onClick={() => {
+                            entry.setMode('same');
+                            const defIds = computeDefaultPlayingIds(t);
+                            if (entry.side === 'A') setPlayingIdsA(defIds);
+                            else setPlayingIdsB(defIds);
+                          }}
+                        >
+                          Same Playing {maxPlayersAllowed}
+                        </button>
+                        <button
+                          type="button"
+                          className={`chip chip-sm ${entry.mode === 'substitute' ? 'chip-active' : ''}`}
+                          onClick={() => entry.setMode('substitute')}
+                        >
+                          Substitute / Change
+                        </button>
+                      </div>
+                    </div>
+
+                    {entry.mode === 'substitute' && (
+                      <div className="mt-sm">
+                        <div className="muted-note" style={{ marginBottom: 6 }}>
+                          Selected for this match: <strong>{entry.selectedIds.length} / {maxPlayersAllowed}</strong> (unchecked players remain saved in DB)
+                        </div>
+                        <div className="lineup-check-grid">
+                          {t.players.map((pl) => {
+                            const checked = entry.selectedIds.includes(pl.id);
+                            const disableNewCheck =
+                              !checked && entry.selectedIds.length >= maxPlayersAllowed;
+                            return (
+                              <label
+                                key={pl.id}
+                                className={`lineup-check-item ${checked ? 'lineup-checked' : ''}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={disableNewCheck}
+                                  onChange={() => handleToggleMatchPlayer(entry.side, pl.id)}
+                                />
+                                <span>
+                                  {pl.name} ({pl.role})
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="add-player-row mt-sm">
+                          <input
+                            type="text"
+                            value={entry.subName}
+                            onChange={(e) => entry.setSubName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleAddSubstitute(entry.side);
+                            }}
+                            placeholder="Add substitute player name..."
+                          />
+                          <select
+                            value={entry.subRole}
+                            onChange={(e) => entry.setSubRole(e.target.value as PlayerRole)}
+                          >
+                            <option value="BAT">BAT</option>
+                            <option value="BOWL">BOWL</option>
+                            <option value="AR">AR</option>
+                            <option value="WK">WK</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            disabled={!entry.subName.trim()}
+                            onClick={() => handleAddSubstitute(entry.side)}
+                          >
+                            + Sub
+                          </button>
+                        </div>
+                        {entry.selectedIds.length >= maxPlayersAllowed && (
+                          <div className="muted-note" style={{ color: '#fb923c', marginTop: 4 }}>
+                            Playing {maxPlayersAllowed} full — uncheck a resting player above to put the substitute into this match&apos;s playing squad.
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {onPreviewUpcomingMatch && matchTeamAObj && matchTeamBObj && matchTeamAId !== matchTeamBId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm mt-sm"
+                  style={{ width: '100%' }}
+                  onClick={() =>
+                    onPreviewUpcomingMatch({
+                      teamAName: matchTeamAObj.name,
+                      teamBName: matchTeamBObj.name,
+                      matchStage,
+                      maxOvers: matchOvers,
+                      tournamentName: activeTournament.name
+                    })
+                  }
+                >
+                  Show Upcoming Match Details on HUD
+                </button>
+              )}
 
               <button
                 className="btn btn-primary btn-sm mt-sm"
@@ -839,7 +1417,15 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                     tossDecision,
                     matchStage,
                     maxOvers: matchOvers,
-                    venue: activeTournament.venue
+                    venue: activeTournament.venue,
+                    playingTeamAIds:
+                      lineupModeA === 'substitute'
+                        ? playingIdsA
+                        : computeDefaultPlayingIds(matchTeamAObj),
+                    playingTeamBIds:
+                      lineupModeB === 'substitute'
+                        ? playingIdsB
+                        : computeDefaultPlayingIds(matchTeamBObj)
                   })
                 }
               >

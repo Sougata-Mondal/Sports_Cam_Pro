@@ -43,7 +43,8 @@ export function useCameraRecorder(
   visual: ScoreboardVisualConfig,
   overlay: OverlayConfig,
   isLiveWebRTC: boolean,
-  viewerCount: number
+  viewerCount: number,
+  tournamentMeta?: { name: string; venue?: string } | null
 ) {
   const [settings, setSettings] = useState<CameraSettings>({
     deviceId: '',
@@ -93,6 +94,11 @@ export function useCameraRecorder(
   const isRecordingRef = useRef(isRecording);
   const isLiveRef = useRef(isLiveWebRTC);
   const viewerCountRef = useRef(viewerCount);
+  const tournamentMetaRef = useRef(tournamentMeta);
+
+  useEffect(() => {
+    tournamentMetaRef.current = tournamentMeta;
+  }, [tournamentMeta]);
 
   useEffect(() => {
     matchRef.current = match;
@@ -382,7 +388,8 @@ export function useCameraRecorder(
         Date.now(),
         isRecordingRef.current,
         isLiveRef.current,
-        viewerCountRef.current
+        viewerCountRef.current,
+        tournamentMetaRef.current
       );
 
       rafId = requestAnimationFrame(renderFrame);

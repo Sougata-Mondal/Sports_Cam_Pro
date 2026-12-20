@@ -1,34 +1,55 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   BarChart3,
   Calendar,
+  Check,
+  Edit3,
   Flame,
+  MapPin,
   Plus,
   Shield,
   Target,
   Trash2,
   Trophy,
   Users,
-  Video
+  Video,
+  X
 } from 'lucide-react';
 import {
+  CricketFormat,
   CricketMatchState,
   CricketTeam,
   CricketTournament,
-  InningsSnapshot
+  InningsSnapshot,
+  RoundRobinCount,
+  TournamentStructure
 } from '../types/cricket';
+import { getEliminatedTeamIds } from '../presets/cricketDefaults';
 import { formatOvers } from '../utils/canvasScoreboard';
 
 interface MyTournamentsSectionProps {
   tournaments: CricketTournament[];
-  activeTournamentId: string;
   activeMatch: CricketMatchState | null;
   onSelectTournamentForStudio: (tournamentId: string) => void;
+  onUpdateTournament: (updated: CricketTournament) => void;
+  onDeleteTournament: (tournamentId: string) => void;
   onDeleteMatchRecord: (tournamentId: string, matchId: string) => void;
   onBackToStudio: () => void;
   onGoToCreateTournament: () => void;
 }
+
+const FORMAT_OVERS: Record<CricketFormat, number> = {
+  T10: 10,
+  T20: 20,
+  ODI: 50,
+  CUSTOM: 0
+};
+
+const KNOCKOUT_TEAM_COUNTS = [8, 16];
+const LEAGUE_TEAM_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const PLAYER_COUNT_OPTIONS = [7, 8, 9, 10, 11];
 
 interface AggregatedBatter {
   playerId: string;
@@ -77,12 +98,12 @@ interface TeamStanding {
 
 function buildLiveInningsList(
   match: CricketMatchState | null,
-  targetTournamentIds: Set<string>
-): Array<{ tournamentId: string; snapshot: InningsSnapshot }> {
-  if (!match || !targetTournamentIds.has(match.tournamentId)) return [];
-  const list: Array<{ tournamentId: string; snapshot: InningsSnapshot }> = [];
+  tournamentId: string
+): InningsSnapshot[] {
+  if (!match || match.tournamentId !== tournamentId) return [];
+  const list: InningsSnapshot[] = [];
   if (match.firstInnings) {
-    list.push({ tournamentId: match.tournamentId, snapshot: match.firstInnings });
+    list.push(match.firstInnings);
   }
   if (
     match.innings.runs > 0 ||
@@ -91,16 +112,13 @@ function buildLiveInningsList(
     Object.keys(match.innings.batterStats).length > 0
   ) {
     list.push({
-      tournamentId: match.tournamentId,
-      snapshot: {
-        battingTeamId: match.innings.battingTeamId,
-        bowlingTeamId: match.innings.bowlingTeamId,
-        runs: match.innings.runs,
-        wickets: match.innings.wickets,
-        legalBalls: match.innings.legalBalls,
-        batterStats: match.innings.batterStats,
-        bowlerStats: match.innings.bowlerStats
-      }
+      battingTeamId: match.innings.battingTeamId,
+      bowlingTeamId: match.innings.bowlingTeamId,
+      runs: match.innings.runs,
+      wickets: match.innings.wickets,
+      legalBalls: match.innings.legalBalls,
+      batterStats: match.innings.batterStats,
+      bowlerStats: match.innings.bowlerStats
     });
   }
   return list;
@@ -108,36 +126,83 @@ function buildLiveInningsList(
 
 export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
   tournaments,
-  activeTournamentId,
   activeMatch,
   onSelectTournamentForStudio,
+  onUpdateTournament,
+  onDeleteTournament,
   onDeleteMatchRecord,
   onBackToStudio,
   onGoToCreateTournament
 }) => {
-  const [selectedScope, setSelectedScope] = useState<string>(
-    activeTournamentId || 'ALL'
-  );
+  // null = First Page (List of all tournaments), string = Full Details view for clicked tournament
+  const [selectedTournamentId, setSelectedTournamentId] = useState<string | null>(null);
   const [includeLiveMatch, setIncludeLiveMatch] = useState(true);
 
-  const scopedTournaments = useMemo(() => {
-    if (selectedScope === 'ALL') return tournaments;
-    const found = tournaments.find((t) => t.id === selectedScope);
-    return found ? [found] : tournaments;
-  }, [tournaments, selectedScope]);
+  // Edit / Delete state
+  const [editingTournamentId, setEditingTournamentId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editFormat, setEditFormat] = useState<CricketFormat>('T20');
+  const [editStructure, setEditStructure] = useState<TournamentStructure>('league');
+  const [editRoundRobin, setEditRoundRobin] = useState<RoundRobinCount>(1);
+  const [editMaxTeams, setEditMaxTeams] = useState<number>(8);
+  const [editPlayersPerTeam, setEditPlayersPerTeam] = useState<number>(11);
+  const [editOvers, setEditOvers] = useState(20);
+  const [editVenue, setEditVenue] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const selectedTournament = useMemo(
+    () =>
+      selectedTournamentId
+        ? tournaments.find((t) => t.id === selectedTournamentId) || null
+        : null,
+    [tournaments, selectedTournamentId]
+  );
+
+  const eliminatedSet = useMemo(
+    () => getEliminatedTeamIds(selectedTournament),
+    [selectedTournament]
+  );
+
+  const startEdit = (t: CricketTournament) => {
+    setEditingTournamentId(t.id);
+    setEditName(t.name);
+    setEditFormat(t.format);
+    setEditStructure(t.structure || 'league');
+    setEditRoundRobin(t.roundRobinCount || 1);
+    setEditMaxTeams(t.maxTeams || (t.structure === 'knockout' ? 8 : 8));
+    setEditPlayersPerTeam(t.playersPerTeam || 11);
+    setEditOvers(t.oversPerInnings);
+    setEditVenue(t.venue);
+    setConfirmDeleteId(null);
+  };
+
+  const saveEdit = (t: CricketTournament) => {
+    const cleanName = editName.trim();
+    if (!cleanName) return;
+    onUpdateTournament({
+      ...t,
+      name: cleanName,
+      format: editFormat,
+      structure: editStructure,
+      roundRobinCount: editStructure === 'league' ? editRoundRobin : undefined,
+      maxTeams: editMaxTeams,
+      playersPerTeam: editPlayersPerTeam,
+      oversPerInnings: Math.max(0, editOvers),
+      venue: editVenue.trim()
+    });
+    setEditingTournamentId(null);
+  };
 
   const stats = useMemo(() => {
+    if (!selectedTournament) return null;
+
     const teamLookup = new Map<string, CricketTeam>();
     const playerLookup = new Map<string, { name: string; team: CricketTeam }>();
-    const tournamentIds = new Set<string>();
 
-    scopedTournaments.forEach((tour) => {
-      tournamentIds.add(tour.id);
-      tour.teams.forEach((team) => {
-        teamLookup.set(team.id, team);
-        team.players.forEach((p) => {
-          playerLookup.set(p.id, { name: p.name, team });
-        });
+    selectedTournament.teams.forEach((team) => {
+      teamLookup.set(team.id, team);
+      team.players.forEach((p) => {
+        playerLookup.set(p.id, { name: p.name, team });
       });
     });
 
@@ -145,22 +210,18 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
     const bowlersMap = new Map<string, AggregatedBowler>();
     const standingsMap = new Map<string, TeamStanding>();
 
-    scopedTournaments.forEach((tour) => {
-      tour.teams.forEach((team) => {
-        if (!standingsMap.has(team.id)) {
-          standingsMap.set(team.id, {
-            team,
-            played: 0,
-            won: 0,
-            lost: 0,
-            tied: 0,
-            points: 0,
-            runsFor: 0,
-            ballsFor: 0,
-            runsAgainst: 0,
-            ballsAgainst: 0
-          });
-        }
+    selectedTournament.teams.forEach((team) => {
+      standingsMap.set(team.id, {
+        team,
+        played: 0,
+        won: 0,
+        lost: 0,
+        tied: 0,
+        points: 0,
+        runsFor: 0,
+        ballsFor: 0,
+        runsAgainst: 0,
+        ballsAgainst: 0
       });
     });
 
@@ -253,11 +314,8 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
       });
     };
 
-    const allSavedMatches = scopedTournaments.flatMap((t) =>
-      (t.matches || []).map((m) => ({ ...m, tournamentName: t.name }))
-    );
-
-    allSavedMatches.forEach((m) => {
+    const savedMatches = selectedTournament.matches || [];
+    savedMatches.forEach((m) => {
       completedMatchesCount += 1;
       if (m.innings1) processInningsSnapshot(m.innings1);
       if (m.innings2) processInningsSnapshot(m.innings2);
@@ -300,8 +358,8 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
     });
 
     if (includeLiveMatch) {
-      const liveList = buildLiveInningsList(activeMatch, tournamentIds);
-      liveList.forEach(({ snapshot }) => processInningsSnapshot(snapshot));
+      const liveList = buildLiveInningsList(activeMatch, selectedTournament.id);
+      liveList.forEach((snap) => processInningsSnapshot(snap));
     }
 
     const mostRuns = Array.from(battersMap.values()).sort(
@@ -341,28 +399,338 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
       mostSixes,
       mostFours,
       standings,
-      savedMatches: allSavedMatches.reverse()
+      savedMatches: [...savedMatches].reverse()
     };
-  }, [scopedTournaments, activeMatch, includeLiveMatch]);
+  }, [selectedTournament, activeMatch, includeLiveMatch]);
 
-  const topBatter = stats.mostRuns[0];
-  const topBowler = stats.mostWickets[0];
-  const topScore = stats.highestScores[0];
-  const topBowlFig = stats.bestBowling[0];
-  const topSixer = stats.mostSixes[0];
+  // PAGE 1: ALL TOURNAMENTS LIST (with Edit & Delete)
+  if (!selectedTournament) {
+    return (
+      <div className="my-tournaments-page">
+        <div className="mt-header">
+          <div>
+            <h1 className="mt-title">
+              <Trophy size={22} /> My Tournaments ({tournaments.length})
+            </h1>
+            <p className="mt-subtitle">
+              Click any tournament to view Most Runs, Most Wickets, Points Table &amp; Full Details
+            </p>
+          </div>
+          <div className="mt-header-actions">
+            <button className="btn btn-secondary btn-sm" onClick={onGoToCreateTournament}>
+              <Plus size={14} /> New Tournament
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={onBackToStudio}>
+              <Video size={14} /> Back to Live Camera
+            </button>
+          </div>
+        </div>
+
+        {tournaments.length === 0 ? (
+          <div className="card mt-empty-card">
+            <Trophy size={38} className="mt-empty-icon" />
+            <h2>No Tournaments Created Yet</h2>
+            <p className="muted-note">
+              Create your first cricket tournament, add teams with logos &amp; player rosters, and start scoring!
+            </p>
+            <button className="btn btn-primary btn-sm mt-sm" onClick={onGoToCreateTournament}>
+              <Plus size={14} /> Create First Tournament
+            </button>
+          </div>
+        ) : (
+          <div className="tour-list-grid">
+            {tournaments.map((t) => {
+              const matchCount = (t.matches || []).length;
+              const playerCount = t.teams.reduce((sum, tm) => sum + tm.players.length, 0);
+              const isLiveHere = activeMatch?.tournamentId === t.id;
+              const isEditing = editingTournamentId === t.id;
+              const isConfirmDelete = confirmDeleteId === t.id;
+
+              return (
+                <div
+                  key={t.id}
+                  className="tour-list-card"
+                  onClick={() => {
+                    if (!isEditing) {
+                      setSelectedTournamentId(t.id);
+                      setConfirmDeleteId(null);
+                    }
+                  }}
+                >
+                  {isEditing ? (
+                    <div
+                      className="panel-stack"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="card-header" style={{ marginBottom: 4 }}>
+                        <span>Edit Tournament</span>
+                        <button
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => setEditingTournamentId(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <label className="field">
+                        <span>Tournament Name</span>
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                      </label>
+                      <div className="row-2">
+                        <label className="field">
+                          <span>Type</span>
+                          <select
+                            value={editStructure}
+                            onChange={(e) => {
+                              const st = e.target.value as TournamentStructure;
+                              setEditStructure(st);
+                              const valid =
+                                st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                              if (!valid.includes(editMaxTeams)) {
+                                setEditMaxTeams(valid[0]);
+                              }
+                            }}
+                          >
+                            <option value="league">League</option>
+                            <option value="knockout">Knockout</option>
+                          </select>
+                        </label>
+                        {editStructure === 'league' ? (
+                          <label className="field">
+                            <span>Round Robin</span>
+                            <select
+                              value={editRoundRobin}
+                              onChange={(e) =>
+                                setEditRoundRobin(Number(e.target.value) as RoundRobinCount)
+                              }
+                            >
+                              <option value={1}>1 Time</option>
+                              <option value={2}>2 Times</option>
+                            </select>
+                          </label>
+                        ) : (
+                          <div className="field" style={{ justifyContent: 'flex-end' }}>
+                            <span className="muted-note">Loser knocked out</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="row-2">
+                        <label className="field">
+                          <span>Total Teams</span>
+                          <select
+                            value={editMaxTeams}
+                            onChange={(e) => setEditMaxTeams(Number(e.target.value))}
+                          >
+                            {(editStructure === 'knockout'
+                              ? KNOCKOUT_TEAM_COUNTS
+                              : LEAGUE_TEAM_COUNTS
+                            ).map((n) => (
+                              <option key={n} value={n}>
+                                {n} {n === 1 ? 'Team' : 'Teams'}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span>Players / Team</span>
+                          <select
+                            value={editPlayersPerTeam}
+                            onChange={(e) => setEditPlayersPerTeam(Number(e.target.value))}
+                          >
+                            {PLAYER_COUNT_OPTIONS.map((n) => (
+                              <option key={n} value={n}>
+                                {n} Players
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="row-3">
+                        <label className="field">
+                          <span>Format</span>
+                          <select
+                            value={editFormat}
+                            onChange={(e) => {
+                              const fmt = e.target.value as CricketFormat;
+                              setEditFormat(fmt);
+                              setEditOvers(FORMAT_OVERS[fmt]);
+                            }}
+                          >
+                            <option value="T10">T10</option>
+                            <option value="T20">T20</option>
+                            <option value="ODI">ODI</option>
+                            <option value="CUSTOM">Custom</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span>Overs</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={90}
+                            value={editOvers}
+                            onChange={(e) => setEditOvers(Math.max(0, Number(e.target.value) || 0))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Venue</span>
+                          <input
+                            type="text"
+                            value={editVenue}
+                            onChange={(e) => setEditVenue(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="row-between">
+                        <button
+                          className="btn btn-secondary btn-xs"
+                          onClick={() => setEditingTournamentId(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="btn btn-primary btn-xs"
+                          disabled={!editName.trim()}
+                          onClick={() => saveEdit(t)}
+                        >
+                          <Check size={12} /> Save Changes
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="tour-card-top">
+                        <div>
+                          <div className="tour-list-name">
+                            {t.name}
+                            {isLiveHere && <span className="live-mini-tag"> • LIVE</span>}
+                          </div>
+                          <div className="tour-card-meta" style={{ marginTop: 4 }}>
+                            <MapPin size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                            {t.venue || 'No venue specified'} •{' '}
+                            {t.structure === 'knockout'
+                              ? 'Knockout'
+                              : `League (${t.roundRobinCount || 1}x Round Robin)`}
+                          </div>
+                        </div>
+                        <span className="sport-badge">
+                          {t.format} ({t.oversPerInnings} Ov)
+                        </span>
+                      </div>
+
+                      <div className="tour-list-stats">
+                        <span>
+                          <Shield size={12} /> {t.teams.length}/{t.maxTeams || 8} Teams
+                        </span>
+                        <span>
+                          <Users size={12} /> {playerCount} Players ({t.playersPerTeam || 11}/team)
+                        </span>
+                        <span><Trophy size={12} /> {matchCount} Matches</span>
+                      </div>
+
+                      <div
+                        className="tour-list-footer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          className="btn btn-primary btn-xs"
+                          onClick={() => setSelectedTournamentId(t.id)}
+                        >
+                          View Details
+                        </button>
+
+                        <div className="mini-btns">
+                          <button
+                            className="btn btn-secondary btn-xs"
+                            onClick={() => startEdit(t)}
+                            title="Edit Tournament"
+                          >
+                            <Edit3 size={12} /> Edit
+                          </button>
+
+                          {isConfirmDelete ? (
+                            <>
+                              <button
+                                className="btn btn-danger btn-xs"
+                                onClick={() => {
+                                  onDeleteTournament(t.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                className="btn btn-ghost btn-xs"
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="btn btn-danger btn-xs"
+                              onClick={() => setConfirmDeleteId(t.id)}
+                              title="Delete Tournament"
+                            >
+                              <Trash2 size={12} /> Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // PAGE 2: FULL DETAILS FOR CLICKED TOURNAMENT
+  const topBatter = stats?.mostRuns[0];
+  const topBowler = stats?.mostWickets[0];
+  const topScore = stats?.highestScores[0];
+  const topBowlFig = stats?.bestBowling[0];
+  const topSixer = stats?.mostSixes[0];
 
   return (
     <div className="my-tournaments-page">
-      {/* Header Bar */}
       <div className="mt-header">
         <div>
-          <h1 className="mt-title">
-            <Trophy size={22} /> My Tournaments &amp; Player Stats
+          <div className="row-between" style={{ justifyContent: 'flex-start', gap: 10 }}>
+            <button
+              className="btn btn-secondary btn-xs"
+              onClick={() => {
+                setSelectedTournamentId(null);
+                setEditingTournamentId(null);
+                setConfirmDeleteId(null);
+              }}
+            >
+              <ArrowLeft size={13} /> All Tournaments
+            </button>
+            <span className="sport-badge">
+              {selectedTournament.format} ({selectedTournament.oversPerInnings} Overs)
+            </span>
+            <span className="sport-badge">
+              {selectedTournament.structure === 'knockout'
+                ? 'Knockout'
+                : `League (${selectedTournament.roundRobinCount || 1}x Round Robin)`}
+            </span>
+          </div>
+          <h1 className="mt-title" style={{ marginTop: 8 }}>
+            <Trophy size={22} /> {selectedTournament.name}
           </h1>
           <p className="mt-subtitle">
-            All tournaments data, Most Runs, Most Wickets, Points Table &amp; Match Results
+            {selectedTournament.venue || 'Main Ground'} • {selectedTournament.teams.length} Teams •{' '}
+            {(selectedTournament.matches || []).length} Completed Matches
           </p>
         </div>
+
         <div className="mt-header-actions">
           <label className="toggle-inline">
             <input
@@ -370,79 +738,180 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
               checked={includeLiveMatch}
               onChange={(e) => setIncludeLiveMatch(e.target.checked)}
             />
-            Include Live Match Stats
+            Include Live Match
           </label>
-          <button className="btn btn-secondary btn-sm" onClick={onGoToCreateTournament}>
-            <Plus size={14} /> Manage / New Tournament
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => onSelectTournamentForStudio(selectedTournament.id)}
+          >
+            <Shield size={14} /> Open in Studio
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => startEdit(selectedTournament)}
+          >
+            <Edit3 size={14} /> Edit
+          </button>
+          <button
+            className="btn btn-danger btn-sm"
+            onClick={() => {
+              onDeleteTournament(selectedTournament.id);
+              setSelectedTournamentId(null);
+            }}
+          >
+            <Trash2 size={14} /> Delete
           </button>
           <button className="btn btn-primary btn-sm" onClick={onBackToStudio}>
-            <Video size={14} /> Back to Live Camera
+            <Video size={14} /> Live Camera
           </button>
         </div>
       </div>
 
-      {tournaments.length === 0 ? (
-        <div className="card mt-empty-card">
-          <Trophy size={38} className="mt-empty-icon" />
-          <h2>No Tournaments Created Yet</h2>
-          <p className="muted-note">
-            Create your first cricket tournament, add teams with logos &amp; player rosters, and play matches to see Most Runs, Most Wickets, and full leaderboards here.
-          </p>
-          <button className="btn btn-primary btn-sm mt-sm" onClick={onGoToCreateTournament}>
-            <Plus size={14} /> Create First Tournament
-          </button>
-        </div>
-      ) : (
-        <>
-          {/* Tournament Cards Strip */}
-          <div className="tour-cards-grid">
+      {/* Inline Edit Card inside Details Page if Edit clicked */}
+      {editingTournamentId === selectedTournament.id && (
+        <div className="card card-accent">
+          <div className="card-header">
+            <span>Edit {selectedTournament.name}</span>
             <button
-              className={`tour-select-card ${selectedScope === 'ALL' ? 'tour-card-active' : ''}`}
-              onClick={() => setSelectedScope('ALL')}
+              className="btn btn-ghost btn-xs"
+              onClick={() => setEditingTournamentId(null)}
             >
-              <div className="tour-card-top">
-                <span className="tour-card-name">All Tournaments</span>
-                <span className="sport-badge">{tournaments.length} Total</span>
-              </div>
-              <div className="tour-card-meta">Combined leaderboard &amp; match archive</div>
+              <X size={13} />
             </button>
-
-            {tournaments.map((t) => {
-              const matchCount = (t.matches || []).length;
-              const playerCount = t.teams.reduce((sum, tm) => sum + tm.players.length, 0);
-              const isLiveHere = activeMatch?.tournamentId === t.id;
-              return (
-                <div
-                  key={t.id}
-                  className={`tour-select-card ${selectedScope === t.id ? 'tour-card-active' : ''}`}
-                  onClick={() => setSelectedScope(t.id)}
-                >
-                  <div className="tour-card-top">
-                    <span className="tour-card-name">{t.name}</span>
-                    <span className="sport-badge">
-                      {t.format} ({t.oversPerInnings}ov)
-                    </span>
-                  </div>
-                  <div className="tour-card-meta">
-                    {t.teams.length} Teams • {playerCount} Players • {matchCount} Saved Matches
-                    {isLiveHere && <span className="live-mini-tag"> • LIVE</span>}
-                  </div>
-                  <div className="tour-card-actions">
-                    <button
-                      className="btn btn-secondary btn-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectTournamentForStudio(t.id);
-                      }}
-                    >
-                      Open in Studio
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
           </div>
+          <div className="row-3">
+            <label className="field">
+              <span>Tournament Name</span>
+              <input
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Format</span>
+              <select
+                value={editFormat}
+                onChange={(e) => {
+                  const fmt = e.target.value as CricketFormat;
+                  setEditFormat(fmt);
+                  setEditOvers(FORMAT_OVERS[fmt]);
+                }}
+              >
+                <option value="T10">T10</option>
+                <option value="T20">T20</option>
+                <option value="ODI">ODI</option>
+                <option value="CUSTOM">Custom</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Overs</span>
+              <input
+                type="number"
+                min={0}
+                max={90}
+                value={editOvers}
+                onChange={(e) => setEditOvers(Math.max(0, Number(e.target.value) || 0))}
+              />
+            </label>
+          </div>
+          <div className="row-2 mt-sm">
+            <label className="field">
+              <span>Tournament Type</span>
+              <select
+                value={editStructure}
+                onChange={(e) => {
+                  const st = e.target.value as TournamentStructure;
+                  setEditStructure(st);
+                  const valid =
+                    st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                  if (!valid.includes(editMaxTeams)) {
+                    setEditMaxTeams(valid[0]);
+                  }
+                }}
+              >
+                <option value="league">League (Round Robin)</option>
+                <option value="knockout">Knockout</option>
+              </select>
+            </label>
+            {editStructure === 'league' ? (
+              <label className="field">
+                <span>Round Robin (Times)</span>
+                <select
+                  value={editRoundRobin}
+                  onChange={(e) => setEditRoundRobin(Number(e.target.value) as RoundRobinCount)}
+                >
+                  <option value={1}>1 Time</option>
+                  <option value={2}>2 Times</option>
+                </select>
+              </label>
+            ) : (
+              <div className="field" style={{ justifyContent: 'flex-end' }}>
+                <span className="muted-note">Loser in each match is knocked out</span>
+              </div>
+            )}
+          </div>
+          <div className="row-2 mt-sm">
+            <label className="field">
+              <span>Total Teams Allowed</span>
+              <select
+                value={editMaxTeams}
+                onChange={(e) => setEditMaxTeams(Number(e.target.value))}
+              >
+                {(editStructure === 'knockout'
+                  ? KNOCKOUT_TEAM_COUNTS
+                  : LEAGUE_TEAM_COUNTS
+                ).map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? 'Team' : 'Teams'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Players Per Team</span>
+              <select
+                value={editPlayersPerTeam}
+                onChange={(e) => setEditPlayersPerTeam(Number(e.target.value))}
+              >
+                {PLAYER_COUNT_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} Players
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="row-between mt-sm">
+            <label className="field" style={{ flex: 1 }}>
+              <span>Venue</span>
+              <input
+                type="text"
+                value={editVenue}
+                onChange={(e) => setEditVenue(e.target.value)}
+              />
+            </label>
+            <div className="mini-btns" style={{ alignSelf: 'flex-end' }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setEditingTournamentId(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={!editName.trim()}
+                onClick={() => saveEdit(selectedTournament)}
+              >
+                <Check size={14} /> Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
+      {stats && (
+        <>
           {/* Summary KPI Row */}
           <div className="kpi-grid">
             <div className="kpi-card kpi-orange">
@@ -534,7 +1003,7 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {stats.mostRuns.slice(0, 15).map((b, i) => {
+                      {stats.mostRuns.slice(0, 20).map((b, i) => {
                         const sr = b.balls > 0 ? ((b.runs / b.balls) * 100).toFixed(1) : '0.0';
                         return (
                           <tr key={b.playerId}>
@@ -588,7 +1057,7 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {stats.mostWickets.slice(0, 15).map((bw, i) => {
+                      {stats.mostWickets.slice(0, 20).map((bw, i) => {
                         const econ =
                           bw.balls > 0 ? (bw.runs / (bw.balls / 6)).toFixed(2) : '0.00';
                         return (
@@ -621,58 +1090,60 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
             </div>
           </div>
 
-          {/* Points Table & Match History */}
-          <div className="mt-two-col">
-            <div className="card">
-              <div className="card-header">
-                <span><Shield size={14} /> Team Standings &amp; Points Table</span>
-                <span className="muted-note">{stats.completedMatchesCount} Completed Matches</span>
-              </div>
-              {stats.standings.length === 0 ? (
-                <p className="muted-note">Add teams in the tournament to view standings.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table className="stats-table">
-                    <thead>
-                      <tr>
-                        <th>Team</th>
-                        <th>P</th>
-                        <th>W</th>
-                        <th>L</th>
-                        <th>T</th>
-                        <th>Pts</th>
-                        <th>NRR</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {stats.standings.map((st) => {
-                        const forRate = st.ballsFor > 0 ? st.runsFor / (st.ballsFor / 6) : 0;
-                        const agRate =
-                          st.ballsAgainst > 0 ? st.runsAgainst / (st.ballsAgainst / 6) : 0;
-                        const nrr = (forRate - agRate).toFixed(2);
-                        return (
-                          <tr key={st.team.id}>
-                            <td className="td-bold">
-                              <span
-                                className="team-dot"
-                                style={{ backgroundColor: st.team.primaryColor, marginRight: 6 }}
-                              />
-                              {st.team.name}
-                            </td>
-                            <td>{st.played}</td>
-                            <td>{st.won}</td>
-                            <td>{st.lost}</td>
-                            <td>{st.tied}</td>
-                            <td className="td-accent">{st.points}</td>
-                            <td>{Number(nrr) > 0 ? `+${nrr}` : nrr}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+          {/* Points Table (League only) & Match History */}
+          <div className={selectedTournament.structure === 'knockout' ? 'panel-stack' : 'mt-two-col'}>
+            {selectedTournament.structure !== 'knockout' && (
+              <div className="card">
+                <div className="card-header">
+                  <span><Shield size={14} /> Team Standings &amp; Points Table</span>
+                  <span className="muted-note">{stats.completedMatchesCount} Completed Matches</span>
                 </div>
-              )}
-            </div>
+                {stats.standings.length === 0 ? (
+                  <p className="muted-note">Add teams in the tournament to view standings.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="stats-table">
+                      <thead>
+                        <tr>
+                          <th>Team</th>
+                          <th>P</th>
+                          <th>W</th>
+                          <th>L</th>
+                          <th>T</th>
+                          <th>Pts</th>
+                          <th>NRR</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stats.standings.map((st) => {
+                          const forRate = st.ballsFor > 0 ? st.runsFor / (st.ballsFor / 6) : 0;
+                          const agRate =
+                            st.ballsAgainst > 0 ? st.runsAgainst / (st.ballsAgainst / 6) : 0;
+                          const nrr = (forRate - agRate).toFixed(2);
+                          return (
+                            <tr key={st.team.id}>
+                              <td className="td-bold">
+                                <span
+                                  className="team-dot"
+                                  style={{ backgroundColor: st.team.primaryColor, marginRight: 6 }}
+                                />
+                                {st.team.name}
+                              </td>
+                              <td>{st.played}</td>
+                              <td>{st.won}</td>
+                              <td>{st.lost}</td>
+                              <td>{st.tied}</td>
+                              <td className="td-accent">{st.points}</td>
+                              <td>{Number(nrr) > 0 ? `+${nrr}` : nrr}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="card">
               <div className="card-header">
@@ -708,7 +1179,7 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                       <button
                         className="btn btn-ghost btn-xs"
                         title="Delete Saved Match"
-                        onClick={() => onDeleteMatchRecord(m.tournamentId, m.id)}
+                        onClick={() => onDeleteMatchRecord(selectedTournament.id, m.id)}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -722,38 +1193,57 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
           {/* Registered Teams & Squads Overview */}
           <div className="card">
             <div className="card-header">
-              <span><Users size={14} /> Tournament Teams &amp; Squads</span>
+              <span><Users size={14} /> Teams &amp; Squads ({selectedTournament.teams.length})</span>
             </div>
-            <div className="squads-overview-grid">
-              {scopedTournaments.flatMap((tour) =>
-                tour.teams.map((team) => (
-                  <div
-                    key={`${tour.id}-${team.id}`}
-                    className="squad-overview-card"
-                    style={{ borderTopColor: team.primaryColor }}
-                  >
-                    <div className="squad-overview-head">
-                      {team.logoDataUrl ? (
-                        <img
-                          src={team.logoDataUrl}
-                          alt={team.shortName}
-                          className="team-logo-thumb"
-                        />
-                      ) : (
-                        <span
-                          className="team-badge-preview"
-                          style={{ backgroundColor: team.primaryColor }}
-                        >
-                          {team.shortName}
-                        </span>
-                      )}
-                      <div>
-                        <div className="td-bold">{team.name}</div>
-                        <div className="muted-note">
-                          {tour.name} • {team.players.length} Players
+            {selectedTournament.teams.length === 0 ? (
+              <p className="muted-note">No teams registered in this tournament yet.</p>
+            ) : (
+              <div className="squads-overview-grid">
+                {selectedTournament.teams.map((team) => {
+                  const isKnockedOut =
+                    selectedTournament.structure === 'knockout' && eliminatedSet.has(team.id);
+                  return (
+                    <div
+                      key={team.id}
+                      className="squad-overview-card"
+                      style={{
+                        borderTopColor: team.primaryColor,
+                        opacity: isKnockedOut ? 0.72 : 1
+                      }}
+                    >
+                      <div className="squad-overview-head" style={{ justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {team.logoDataUrl ? (
+                            <img
+                              src={team.logoDataUrl}
+                              alt={team.shortName}
+                              className="team-logo-thumb"
+                            />
+                          ) : (
+                            <span
+                              className="team-badge-preview"
+                              style={{ backgroundColor: team.primaryColor }}
+                            >
+                              {team.shortName}
+                            </span>
+                          )}
+                          <div>
+                            <div className="td-bold">{team.name}</div>
+                            <div className="muted-note">
+                              {team.shortName} • {team.players.length} Players
+                            </div>
+                          </div>
                         </div>
+                        {selectedTournament.structure === 'knockout' && (
+                          <span
+                            className={`status-pill ${
+                              isKnockedOut ? 'status-live' : 'status-ok'
+                            }`}
+                          >
+                            {isKnockedOut ? 'KNOCKED OUT' : 'ACTIVE'}
+                          </span>
+                        )}
                       </div>
-                    </div>
                     <div className="squad-players-chips">
                       {team.players.length === 0 ? (
                         <span className="muted-note">No players added</span>
@@ -767,9 +1257,10 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                       )}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </>
       )}

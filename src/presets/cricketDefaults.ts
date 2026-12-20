@@ -1,5 +1,6 @@
 import {
   CricketMatchState,
+  CricketPlayer,
   CricketTeam,
   CricketTournament,
   ScoreboardVisualConfig
@@ -7,6 +8,23 @@ import {
 
 export function makeId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function getPlayingPlayersForTeam(
+  match: CricketMatchState | null,
+  team: CricketTeam
+): CricketPlayer[] {
+  if (!match) return team.players;
+  const ids =
+    team.id === match.teamAId
+      ? match.playingTeamAIds
+      : team.id === match.teamBId
+      ? match.playingTeamBIds
+      : undefined;
+  if (!ids || ids.length === 0) return team.players;
+  const idSet = new Set(ids);
+  const filtered = team.players.filter((p) => idSet.has(p.id));
+  return filtered.length > 0 ? filtered : team.players;
 }
 
 export function createMatchFromTeams(
@@ -19,6 +37,8 @@ export function createMatchFromTeams(
     matchStage?: string;
     maxOvers?: number;
     venue?: string;
+    playingTeamAIds?: string[];
+    playingTeamBIds?: string[];
   }
 ): CricketMatchState {
   const tossWinnerId = options?.tossWinnerId || teamA.id;
@@ -31,13 +51,39 @@ export function createMatchFromTeams(
       : teamB;
   const bowlingTeam = battingTeam.id === teamA.id ? teamB : teamA;
 
-  const strikerId = battingTeam.players[0]?.id || '';
-  const nonStrikerId = battingTeam.players[1]?.id || battingTeam.players[0]?.id || '';
+  const limit = tournament.playersPerTeam || 11;
+  const defaultIdsA = (teamA.lastPlayingIds?.length
+    ? teamA.lastPlayingIds
+    : teamA.players.slice(0, limit).map((p) => p.id)
+  ).filter((id) => teamA.players.some((p) => p.id === id));
+  const defaultIdsB = (teamB.lastPlayingIds?.length
+    ? teamB.lastPlayingIds
+    : teamB.players.slice(0, limit).map((p) => p.id)
+  ).filter((id) => teamB.players.some((p) => p.id === id));
+
+  const playingTeamAIds = options?.playingTeamAIds?.length
+    ? options.playingTeamAIds
+    : defaultIdsA;
+  const playingTeamBIds = options?.playingTeamBIds?.length
+    ? options.playingTeamBIds
+    : defaultIdsB;
+
+  const batIds = new Set(battingTeam.id === teamA.id ? playingTeamAIds : playingTeamBIds);
+  const bowlIds = new Set(bowlingTeam.id === teamA.id ? playingTeamAIds : playingTeamBIds);
+  const activeBatters = battingTeam.players.filter((p) => batIds.size === 0 || batIds.has(p.id));
+  const activeBowlers = bowlingTeam.players.filter((p) => bowlIds.size === 0 || bowlIds.has(p.id));
+
+  const strikerId = activeBatters[0]?.id || battingTeam.players[0]?.id || '';
+  const nonStrikerId =
+    activeBatters[1]?.id || activeBatters[0]?.id || battingTeam.players[0]?.id || '';
   const bowlerId =
-    bowlingTeam.players.find((p) => p.role === 'BOWL')?.id ||
-    bowlingTeam.players[bowlingTeam.players.length - 1]?.id ||
+    activeBowlers.find((p) => p.role === 'BOWL')?.id ||
+    activeBowlers[activeBowlers.length - 1]?.id ||
+    activeBowlers[0]?.id ||
     bowlingTeam.players[0]?.id ||
     '';
+
+  const maxWickets = Math.max(1, (tournament.playersPerTeam || 11) - 1);
 
   return {
     id: makeId('match'),
@@ -45,11 +91,15 @@ export function createMatchFromTeams(
     tournamentName: tournament.name,
     matchStage: options?.matchStage || '',
     venue: options?.venue || tournament.venue,
-    maxOvers: options?.maxOvers || tournament.oversPerInnings,
+    maxOvers: options?.maxOvers ?? tournament.oversPerInnings,
+    maxWickets,
     teamAId: teamA.id,
     teamBId: teamB.id,
+    playingTeamAIds,
+    playingTeamBIds,
     tossWinnerId,
     tossDecision,
+    phase: 'pre-match',
     inningsNumber: 1,
     targetRuns: 0,
     firstInningsSummary: '',
@@ -83,4 +133,75 @@ export function createDefaultVisualConfig(): ScoreboardVisualConfig {
     opacity: 0.95,
     showScoreboard: true
   };
+}
+
+
+export function evaluateSecondInningsResult(params: {
+  inningsNumber: 1 | 2;
+  targetRuns: number;
+  maxOvers: number;
+  maxWickets: number;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  batTeam: CricketTeam;
+  bowlTeam: CricketTeam;
+}): { finished: boolean; winnerTeamId?: string; resultText: string } | null {
+  const {
+    inningsNumber,
+    targetRuns,
+    maxOvers,
+    maxWickets,
+    runs,
+    wickets,
+    legalBalls,
+    batTeam,
+    bowlTeam
+  } = params;
+
+  if (inningsNumber !== 2 || targetRuns <= 0) return null;
+
+  const firstRuns = targetRuns - 1;
+  if (runs >= targetRuns) {
+    const wktsLeft = Math.max(1, maxWickets + 1 - wickets);
+    return {
+      finished: true,
+      winnerTeamId: batTeam.id,
+      resultText: `${batTeam.name} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`
+    };
+  }
+
+  const allOut = wickets >= maxWickets;
+  const oversDone = maxOvers > 0 && legalBalls >= maxOvers * 6;
+  if (allOut || oversDone) {
+    if (runs < firstRuns) {
+      const margin = firstRuns - runs;
+      return {
+        finished: true,
+        winnerTeamId: bowlTeam.id,
+        resultText: `${bowlTeam.name} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`
+      };
+    }
+    return {
+      finished: true,
+      winnerTeamId: undefined,
+      resultText: 'Match Tied'
+    };
+  }
+
+  return null;
+}
+
+export function getEliminatedTeamIds(tournament: CricketTournament | null): Set<string> {
+  const eliminated = new Set<string>(tournament?.eliminatedTeamIds || []);
+  if (!tournament || tournament.structure !== 'knockout') {
+    return eliminated;
+  }
+  for (const m of tournament.matches || []) {
+    if (m.winnerTeamId) {
+      if (m.winnerTeamId === m.teamAId) eliminated.add(m.teamBId);
+      else if (m.winnerTeamId === m.teamBId) eliminated.add(m.teamAId);
+    }
+  }
+  return eliminated;
 }

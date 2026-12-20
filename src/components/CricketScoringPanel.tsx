@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeftRight,
   CheckCircle2,
   Flag,
   LayoutGrid,
+  Play,
   RotateCcw,
   Undo2
 } from 'lucide-react';
@@ -14,6 +15,10 @@ import {
   OverlayConfig
 } from '../types/cricket';
 import { formatOvers } from '../utils/canvasScoreboard';
+import {
+  evaluateSecondInningsResult,
+  getPlayingPlayersForTeam
+} from '../presets/cricketDefaults';
 import { SoundCue } from '../utils/soundEffects';
 
 interface CricketScoringPanelProps {
@@ -46,6 +51,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   onTriggerBanner,
   onTriggerSfx
 }) => {
+  const [manualWinnerId, setManualWinnerId] = useState<'AUTO' | string>('AUTO');
+
   if (!match || !teamA || !teamB) {
     return (
       <div className="panel-stack">
@@ -66,6 +73,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
 
   const batTeam = match.innings.battingTeamId === teamA.id ? teamA : teamB;
   const bowlTeam = match.innings.bowlingTeamId === teamA.id ? teamA : teamB;
+  const activeBatPlayers = getPlayingPlayersForTeam(match, batTeam);
+  const activeBowlPlayers = getPlayingPlayersForTeam(match, bowlTeam);
 
   const oversFloat = match.innings.legalBalls / 6;
   const crr = oversFloat > 0 ? (match.innings.runs / oversFloat).toFixed(2) : '0.00';
@@ -86,6 +95,24 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     const strikerPlayer = batTeam.players.find((p) => p.id === match.innings.strikerId);
     const prevBatterRuns = match.innings.batterStats[match.innings.strikerId]?.runs ?? 0;
     const nextBatterRuns = prevBatterRuns + opts.runsToBatter;
+
+    const nextTeamRuns = match.innings.runs + opts.runsToTeam;
+    const nextTeamWickets = Math.min(
+      match.maxWickets || 10,
+      match.innings.wickets + (isWicket ? 1 : 0)
+    );
+    const nextTeamLegalBalls = match.innings.legalBalls + (opts.isLegalBall ? 1 : 0);
+    const autoResult = evaluateSecondInningsResult({
+      inningsNumber: match.inningsNumber,
+      targetRuns: match.targetRuns,
+      maxOvers: match.maxOvers,
+      maxWickets: match.maxWickets || 10,
+      runs: nextTeamRuns,
+      wickets: nextTeamWickets,
+      legalBalls: nextTeamLegalBalls,
+      batTeam,
+      bowlTeam
+    });
 
     onUpdateMatch((prev) => {
       const inn = prev.innings;
@@ -140,7 +167,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
 
       // If wicket, try auto-picking next available batter who hasn't batted/isn't out
       if (isWicket) {
-        const nextBat = batTeam.players.find(
+        const nextBat = activeBatPlayers.find(
           (p) =>
             p.id !== strikerId &&
             p.id !== nonStrikerId &&
@@ -167,10 +194,14 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
 
       return {
         ...prev,
+        phase: 'live',
+        matchStatusText: autoResult ? autoResult.resultText.toUpperCase() : prev.matchStatusText,
+        resultWinnerId: autoResult ? autoResult.winnerTeamId : prev.resultWinnerId,
+        resultMessage: autoResult ? autoResult.resultText : prev.resultMessage,
         innings: {
           ...inn,
           runs: inn.runs + opts.runsToTeam,
-          wickets: Math.min(10, inn.wickets + (isWicket ? 1 : 0)),
+          wickets: Math.min(prev.maxWickets || 10, inn.wickets + (isWicket ? 1 : 0)),
           legalBalls: nextLegalBalls,
           extras: {
             wides: inn.extras.wides + (opts.extraType === 'wide' ? opts.runsToTeam : 0),
@@ -193,7 +224,12 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       };
     });
 
-    if (isWicket) {
+    if (autoResult && !match.resultMessage) {
+      const stageResult = [match.matchStage, autoResult.resultText]
+        .filter(Boolean)
+        .join('  •  ');
+      onTriggerBanner('MATCH RESULT', stageResult, '#16a34a', 'scorecard-swipe');
+    } else if (isWicket) {
       onTriggerBanner(
         'WICKET!',
         `${strikerPlayer?.name || 'Batter'} is OUT!`,
@@ -256,6 +292,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
 
       return {
         ...prev,
+        phase: 'live',
         innings: {
           ...inn,
           runs: Math.max(0, inn.runs - last.runsToTeam),
@@ -278,6 +315,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     const newTarget = match.innings.runs + 1;
     const newBatTeam = bowlTeam;
     const newBowlTeam = batTeam;
+    const nextBatPlayers = getPlayingPlayersForTeam(match, newBatTeam);
+    const nextBowlPlayers = getPlayingPlayersForTeam(match, newBowlTeam);
 
     onUpdateMatch((prev) => ({
       ...prev,
@@ -301,11 +340,12 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         wickets: 0,
         legalBalls: 0,
         extras: { wides: 0, noBalls: 0, byes: 0 },
-        strikerId: newBatTeam.players[0]?.id || '',
-        nonStrikerId: newBatTeam.players[1]?.id || newBatTeam.players[0]?.id || '',
+        strikerId: nextBatPlayers[0]?.id || '',
+        nonStrikerId: nextBatPlayers[1]?.id || nextBatPlayers[0]?.id || '',
         bowlerId:
-          newBowlTeam.players.find((p) => p.role === 'BOWL')?.id ||
-          newBowlTeam.players[newBowlTeam.players.length - 1]?.id ||
+          nextBowlPlayers.find((p) => p.role === 'BOWL')?.id ||
+          nextBowlPlayers[nextBowlPlayers.length - 1]?.id ||
+          nextBowlPlayers[0]?.id ||
           '',
         recentBalls: [],
         batterStats: {},
@@ -316,8 +356,55 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     onTriggerBanner('2ND INNINGS', `${newBatTeam.name} need ${newTarget} runs to win`, '#38bdf8');
   };
 
+  const tossWinnerTeam = match.tossWinnerId === teamA.id ? teamA : teamB;
+
   return (
     <div className="panel-stack">
+      {/* Automatic Match Result Banner Card */}
+      {match.resultMessage && (
+        <div className="card card-accent" style={{ borderColor: '#22c55e' }}>
+          <div className="card-header">
+            <span style={{ color: '#4ade80' }}>
+              Match Finished{match.matchStage ? ` • ${match.matchStage}` : ''}
+            </span>
+            <span className="status-pill status-ok">COMPLETE</span>
+          </div>
+          <div style={{ fontSize: 15, fontWeight: 800, color: '#ffffff', marginBottom: 8 }}>
+            {match.resultMessage}
+          </div>
+          <button
+            className="btn btn-primary btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => onFinishMatch(match.resultWinnerId, match.resultMessage!)}
+          >
+            <CheckCircle2 size={14} /> Save Match Result &amp; Show on Break HUD
+          </button>
+        </div>
+      )}
+
+      {/* Pre-Match Toss HUD Control */}
+      {match.phase === 'pre-match' && (
+        <div className="card card-accent">
+          <div className="card-header">
+            <span>Pre-Match / Toss Screen Active</span>
+            <span className="status-pill status-warn">TOSS HUD</span>
+          </div>
+          <p className="muted-note" style={{ marginBottom: 10 }}>
+            <strong>{teamA.name} vs {teamB.name}</strong> • {tossWinnerTeam.name} won the toss &amp; chose to {match.tossDecision} first. Select your opening batters &amp; bowler below, then start the live scorecard.
+          </p>
+          <button
+            className="btn btn-primary btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => {
+              onUpdateMatch((p) => ({ ...p, phase: 'live' }));
+              setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+            }}
+          >
+            <Play size={14} /> Batters &amp; Bowler Ready — Show Main Scorecard
+          </button>
+        </div>
+      )}
+
       {/* Live Score Summary */}
       <div className="card card-accent">
         <div className="cricket-score-hero" style={{ borderLeftColor: batTeam.primaryColor }}>
@@ -339,6 +426,30 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
             </div>
           </div>
         </div>
+        {match.phase !== 'pre-match' && (
+          <div className="row-between mt-sm">
+            <button
+              className="btn btn-ghost btn-xs"
+              onClick={() => {
+                onUpdateMatch((p) => ({ ...p, phase: 'pre-match' }));
+                setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+              }}
+            >
+              Show Toss HUD
+            </button>
+            <button
+              className="btn btn-ghost btn-xs"
+              onClick={() =>
+                setOverlay((p) => ({
+                  ...p,
+                  hudMode: p.hudMode === 'break' ? 'auto' : 'break'
+                }))
+              }
+            >
+              {overlay.hudMode === 'break' ? 'Back to Scorecard HUD' : 'Show Break HUD'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Active Batters & Bowler Selectors */}
@@ -374,7 +485,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
                 }))
               }
             >
-              {batTeam.players.map((p) => {
+              {activeBatPlayers.map((p) => {
                 const st = match.innings.batterStats[p.id];
                 return (
                   <option key={p.id} value={p.id}>
@@ -395,7 +506,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
                 }))
               }
             >
-              {batTeam.players.map((p) => {
+              {activeBatPlayers.map((p) => {
                 const st = match.innings.batterStats[p.id];
                 return (
                   <option key={p.id} value={p.id}>
@@ -418,7 +529,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
               }))
             }
           >
-            {bowlTeam.players.map((p) => {
+            {activeBowlPlayers.map((p) => {
               const st = match.innings.bowlerStats[p.id];
               return (
                 <option key={p.id} value={p.id}>
@@ -656,11 +767,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
             <span>Max Overs</span>
             <input
               type="number"
-              min={1}
+              min={0}
               max={90}
               value={match.maxOvers}
               onChange={(e) =>
-                onUpdateMatch((p) => ({ ...p, maxOvers: Math.max(1, Number(e.target.value) || 20) }))
+                onUpdateMatch((p) => ({ ...p, maxOvers: Math.max(0, Number(e.target.value) || 0) }))
               }
             />
           </label>
@@ -679,13 +790,33 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
             />
           </label>
         </div>
+        <label className="field mt-sm">
+          <span>Match Winner (Auto or Select)</span>
+          <select
+            value={manualWinnerId}
+            onChange={(e) => setManualWinnerId(e.target.value)}
+          >
+            <option value="AUTO">Auto (From Score)</option>
+            <option value={teamA.id}>{teamA.name} ({teamA.shortName})</option>
+            <option value={teamB.id}>{teamB.name} ({teamB.shortName})</option>
+            <option value="TIE">Match Tied / No Result</option>
+          </select>
+        </label>
         <button
           className="btn btn-primary btn-sm mt-sm"
           style={{ width: '100%' }}
           onClick={() => {
             let winnerId: string | undefined;
             let resultText = `${batTeam.shortName} ${match.innings.runs}/${match.innings.wickets}`;
-            if (match.inningsNumber === 2 && match.targetRuns > 0) {
+
+            if (manualWinnerId === 'TIE') {
+              winnerId = undefined;
+              resultText = 'Match Tied / No Result';
+            } else if (manualWinnerId !== 'AUTO') {
+              winnerId = manualWinnerId;
+              const winTeam = winnerId === teamA.id ? teamA : teamB;
+              resultText = `${winTeam.name} won`;
+            } else if (match.inningsNumber === 2 && match.targetRuns > 0) {
               const firstRuns = match.targetRuns - 1;
               if (match.innings.runs >= match.targetRuns) {
                 winnerId = batTeam.id;
@@ -697,6 +828,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
                 resultText = 'Match Tied';
               }
             }
+            setManualWinnerId('AUTO');
             onFinishMatch(winnerId, resultText);
           }}
         >

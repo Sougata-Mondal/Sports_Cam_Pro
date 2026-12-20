@@ -16,9 +16,12 @@ export interface CricketTeam {
   secondaryColor: string;
   logoDataUrl?: string;
   players: CricketPlayer[];
+  lastPlayingIds?: string[];
 }
 
 export type CricketFormat = 'T10' | 'T20' | 'ODI' | 'CUSTOM';
+export type TournamentStructure = 'league' | 'knockout';
+export type RoundRobinCount = 1 | 2;
 
 export interface InningsSnapshot {
   battingTeamId: string;
@@ -53,6 +56,11 @@ export interface CricketTournament {
   id: string;
   name: string;
   format: CricketFormat;
+  structure?: TournamentStructure;
+  roundRobinCount?: RoundRobinCount;
+  maxTeams?: number;
+  playersPerTeam?: number;
+  eliminatedTeamIds?: string[];
   oversPerInnings: number;
   venue: string;
   logoDataUrl?: string;
@@ -128,6 +136,8 @@ export type ScoreboardPosition =
   | 'bottom-right'
   | 'custom';
 
+export type MatchPhase = 'pre-match' | 'live';
+
 export interface CricketMatchState {
   id: string;
   tournamentId: string;
@@ -135,16 +145,22 @@ export interface CricketMatchState {
   matchStage: string; // e.g. "LEAGUE MATCH 1", "SEMI FINAL", "FINAL"
   venue: string;
   maxOvers: number;
+  maxWickets?: number;
   teamAId: string;
   teamBId: string;
+  playingTeamAIds?: string[];
+  playingTeamBIds?: string[];
   tossWinnerId: string;
   tossDecision: 'bat' | 'bowl';
+  phase?: MatchPhase;
   inningsNumber: 1 | 2;
   targetRuns: number; // 0 in 1st innings, 1st innings runs + 1 in 2nd innings
   firstInningsSummary: string; // e.g. "DHW 168/5 (20.0)"
   firstInnings?: InningsSnapshot;
   innings: InningsState;
   matchStatusText: string; // e.g. "1ST INNINGS" or "2ND INNINGS • CHASE" or "MATCH COMPLETE"
+  resultWinnerId?: string;
+  resultMessage?: string;
 }
 
 export interface ScoreboardVisualConfig {
@@ -169,6 +185,9 @@ export interface OverlayConfig {
   lowerThirdSubtitle: string;
   watermarkText: string;
   watermarkDataUrl?: string;
+  hudMode?: 'auto' | 'break';
+  breakHeading?: string;
+  breakSubheading?: string;
   showSquadCard: 'none' | 'teamA' | 'teamB' | 'matchSummary';
   activeBanner: {
     id: number;

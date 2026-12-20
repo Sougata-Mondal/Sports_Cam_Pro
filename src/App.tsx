@@ -22,7 +22,9 @@ import {
 } from 'lucide-react';
 import {
   createDefaultVisualConfig,
-  createMatchFromTeams
+  createMatchFromTeams,
+  evaluateSecondInningsResult,
+  getPlayingPlayersForTeam
 } from './presets/cricketDefaults';
 import {
   CricketMatchState,
@@ -213,6 +215,9 @@ const CricketBroadcastStudio: React.FC<{
     lowerThirdTitle: '',
     lowerThirdSubtitle: '',
     watermarkText: '',
+    hudMode: 'auto',
+    breakHeading: '',
+    breakSubheading: '',
     showSquadCard: 'none',
     activeBanner: null
   });
@@ -384,7 +389,8 @@ const CricketBroadcastStudio: React.FC<{
     visual,
     overlay,
     broadcastState.isLiveWebRTC,
-    broadcastState.viewerCount
+    broadcastState.viewerCount,
+    activeTournament ? { name: activeTournament.name, venue: activeTournament.venue } : null
   );
 
   useEffect(() => {
@@ -491,6 +497,24 @@ const CricketBroadcastStudio: React.FC<{
   const quickBall = useCallback(
     (runs: number, isWicket = false) => {
       if (!match || !batTeam || !bowlTeam) return;
+      const nextTeamRuns = match.innings.runs + runs;
+      const nextTeamWickets = Math.min(
+        match.maxWickets || 10,
+        match.innings.wickets + (isWicket ? 1 : 0)
+      );
+      const nextTeamLegalBalls = match.innings.legalBalls + 1;
+      const autoResult = evaluateSecondInningsResult({
+        inningsNumber: match.inningsNumber,
+        targetRuns: match.targetRuns,
+        maxOvers: match.maxOvers,
+        maxWickets: match.maxWickets || 10,
+        runs: nextTeamRuns,
+        wickets: nextTeamWickets,
+        legalBalls: nextTeamLegalBalls,
+        batTeam,
+        bowlTeam
+      });
+
       setMatch((prev) => {
         if (!prev) return null;
         const inn = prev.innings;
@@ -522,7 +546,8 @@ const CricketBroadcastStudio: React.FC<{
         if (overCompleted) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
 
         if (isWicket) {
-          const nextBat = batTeam.players.find(
+          const playingBat = getPlayingPlayersForTeam(prev, batTeam);
+          const nextBat = playingBat.find(
             (p) => p.id !== strikerId && p.id !== nonStrikerId && !inn.batterStats[p.id]?.isOut
           );
           if (nextBat) nextStriker = nextBat.id;
@@ -531,10 +556,14 @@ const CricketBroadcastStudio: React.FC<{
         const label = isWicket ? 'W' : String(runs);
         return {
           ...prev,
+          phase: 'live',
+          matchStatusText: autoResult ? autoResult.resultText.toUpperCase() : prev.matchStatusText,
+          resultWinnerId: autoResult ? autoResult.winnerTeamId : prev.resultWinnerId,
+          resultMessage: autoResult ? autoResult.resultText : prev.resultMessage,
           innings: {
             ...inn,
             runs: inn.runs + runs,
-            wickets: Math.min(10, inn.wickets + (isWicket ? 1 : 0)),
+            wickets: Math.min(prev.maxWickets || 10, inn.wickets + (isWicket ? 1 : 0)),
             legalBalls: nextLegalBalls,
             strikerId: nextStriker,
             nonStrikerId: nextNonStriker,
@@ -579,7 +608,12 @@ const CricketBroadcastStudio: React.FC<{
         };
       });
 
-      if (isWicket) {
+      if (autoResult && !match.resultMessage) {
+        const stageResult = [match.matchStage, autoResult.resultText]
+          .filter(Boolean)
+          .join('  •  ');
+        triggerBanner('MATCH RESULT', stageResult, '#16a34a', 'scorecard-swipe');
+      } else if (isWicket) {
         triggerBanner('WICKET!', `${bowlTeam.name} breakthrough!`, '#dc2626', 'scorecard-swipe');
       } else if (runs === 6) {
         triggerBanner('MAXIMUM SIX!', 'Massive hit!', '#16a34a', 'scorecard-swipe');
@@ -713,18 +747,33 @@ const CricketBroadcastStudio: React.FC<{
     };
 
     setTournaments((prev) =>
-      prev.map((t) =>
-        t.id === activeTournament.id
-          ? {
-              ...t,
-              matches: [...(t.matches || []).filter((m) => m.id !== record.id), record]
-            }
-          : t
-      )
+      prev.map((t) => {
+        if (t.id !== activeTournament.id) return t;
+        const nextEliminated = new Set<string>(t.eliminatedTeamIds || []);
+        if (t.structure === 'knockout' && winnerTeamId) {
+          const loserId = winnerTeamId === teamA.id ? teamB.id : teamA.id;
+          nextEliminated.add(loserId);
+        }
+        return {
+          ...t,
+          eliminatedTeamIds: Array.from(nextEliminated),
+          matches: [...(t.matches || []).filter((m) => m.id !== record.id), record]
+        };
+      })
     );
+    const stageAndTeams = [match.matchStage, `${teamA.shortName} vs ${teamB.shortName}`, resultText]
+      .filter(Boolean)
+      .join('  •  ');
+    const bannerSub = [match.matchStage, resultText].filter(Boolean).join('  •  ');
     setMatch(null);
-    setActiveView('my-tournaments');
-    triggerBanner('MATCH SAVED', resultText, '#16a34a');
+    setOverlay((prev) => ({
+      ...prev,
+      hudMode: 'auto',
+      breakHeading: 'MATCH RESULT',
+      breakSubheading: stageAndTeams
+    }));
+    setActiveTab('tournament');
+    triggerBanner('MATCH RESULT', bannerSub, '#16a34a', 'scorecard-swipe');
   };
 
   const handleDeleteMatchRecord = (tournamentId: string, matchId: string) => {
@@ -1002,20 +1051,41 @@ const CricketBroadcastStudio: React.FC<{
                   setMatch(null);
                 }}
                 onClearAllData={handleClearAllData}
+                onPreviewUpcomingMatch={(info) => {
+                  setOverlay((prev) => ({
+                    ...prev,
+                    hudMode: 'break',
+                    breakHeading: `${info.teamAName} VS ${info.teamBName}`,
+                    breakSubheading: `${info.tournamentName}  •  ${info.matchStage}  •  ${info.maxOvers} Overs`
+                  }));
+                }}
                 onStartMatch={(params) => {
                   if (!activeTournament) return;
                   const tA = activeTournament.teams.find((t) => t.id === params.teamAId);
                   const tB = activeTournament.teams.find((t) => t.id === params.teamBId);
                   if (!tA || !tB) return;
-                  setMatch(createMatchFromTeams(activeTournament, tA, tB, params));
-                  setActiveTab('scoring');
-                  triggerBanner(
-                    `${tA.shortName} vs ${tB.shortName}`,
-                    params.matchStage
-                      ? `${activeTournament.name} • ${params.matchStage}`
-                      : activeTournament.name,
-                    tA.primaryColor
+                  const createdMatch = createMatchFromTeams(activeTournament, tA, tB, params);
+                  setTournaments((prev) =>
+                    prev.map((tour) =>
+                      tour.id === activeTournament.id
+                        ? {
+                            ...tour,
+                            teams: tour.teams.map((tm) => {
+                              if (tm.id === tA.id) {
+                                return { ...tm, lastPlayingIds: createdMatch.playingTeamAIds };
+                              }
+                              if (tm.id === tB.id) {
+                                return { ...tm, lastPlayingIds: createdMatch.playingTeamBIds };
+                              }
+                              return tm;
+                            })
+                          }
+                        : tour
+                    )
                   );
+                  setMatch(createdMatch);
+                  setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+                  setActiveTab('scoring');
                 }}
               />
             )}
@@ -1080,12 +1150,24 @@ const CricketBroadcastStudio: React.FC<{
       {activeView === 'my-tournaments' && (
         <MyTournamentsSection
           tournaments={tournaments}
-          activeTournamentId={activeTournament?.id || ''}
           activeMatch={match}
           onSelectTournamentForStudio={(id) => {
             setActiveTournamentId(id);
             setActiveView('studio');
             setActiveTab('tournament');
+          }}
+          onUpdateTournament={(updated) =>
+            setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+          }
+          onDeleteTournament={(id) => {
+            const next = tournaments.filter((t) => t.id !== id);
+            setTournaments(next);
+            if (activeTournamentId === id) {
+              setActiveTournamentId(next[0]?.id || '');
+            }
+            if (match?.tournamentId === id) {
+              setMatch(null);
+            }
           }}
           onDeleteMatchRecord={handleDeleteMatchRecord}
           onBackToStudio={() => setActiveView('studio')}

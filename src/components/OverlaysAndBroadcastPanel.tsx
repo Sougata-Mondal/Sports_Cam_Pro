@@ -293,6 +293,44 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
         </div>
       </div>
 
+      {/* Free Break HUD (Between Matches) */}
+      <div className="card">
+        <div className="card-header">
+          <span>Break / Idle Score HUD</span>
+          <button
+            className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() =>
+              setOverlay((p) => ({
+                ...p,
+                hudMode: p.hudMode === 'break' ? 'auto' : 'break'
+              }))
+            }
+          >
+            {overlay.hudMode === 'break' ? 'Break HUD On' : 'Auto (Break when idle)'}
+          </button>
+        </div>
+        <div className="row-2">
+          <label className="field">
+            <span>Main Heading</span>
+            <input
+              type="text"
+              value={overlay.breakHeading || ''}
+              onChange={(e) => setOverlay((p) => ({ ...p, breakHeading: e.target.value }))}
+              placeholder="e.g. NEXT MATCH COMING SOON"
+            />
+          </label>
+          <label className="field">
+            <span>Subheading</span>
+            <input
+              type="text"
+              value={overlay.breakSubheading || ''}
+              onChange={(e) => setOverlay((p) => ({ ...p, breakSubheading: e.target.value }))}
+              placeholder="e.g. Match 2 starts at 4:00 PM"
+            />
+          </label>
+        </div>
+      </div>
+
       {/* Lower Third, Ticker & Watermark */}
       <div className="card">
         <div className="card-header">
