@@ -265,6 +265,37 @@ const CricketBroadcastStudio: React.FC<{
   const draggingRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
   const dbHydratedRef = useRef(false);
   const skipNextDbSaveRef = useRef(false);
+  const autoWideFromRotateRef = useRef(false);
+  const manualExitLandscapeRef = useRef(false);
+
+  // Auto enter wide full-screen when mobile rotates to landscape
+  useEffect(() => {
+    const checkLandscape = () => {
+      const isTouch =
+        window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+      if (!isTouch) return;
+      const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 600;
+      if (isLandscape && activeView === 'studio') {
+        if (!manualExitLandscapeRef.current) {
+          autoWideFromRotateRef.current = true;
+          setIsWideStage(true);
+        }
+      } else {
+        manualExitLandscapeRef.current = false;
+        if (autoWideFromRotateRef.current) {
+          autoWideFromRotateRef.current = false;
+          setIsWideStage(false);
+        }
+      }
+    };
+    checkLandscape();
+    window.addEventListener('resize', checkLandscape);
+    window.addEventListener('orientationchange', checkLandscape);
+    return () => {
+      window.removeEventListener('resize', checkLandscape);
+      window.removeEventListener('orientationchange', checkLandscape);
+    };
+  }, [activeView]);
 
   const teamA = useMemo(() => {
     if (!activeTournament || !match) return null;
@@ -786,6 +817,8 @@ const CricketBroadcastStudio: React.FC<{
 
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
+      manualExitLandscapeRef.current = true;
+      autoWideFromRotateRef.current = false;
       setIsWideStage(false);
       try {
         orientationApi?.unlock?.();
@@ -796,6 +829,8 @@ const CricketBroadcastStudio: React.FC<{
     }
 
     if (isWideStage) {
+      manualExitLandscapeRef.current = true;
+      autoWideFromRotateRef.current = false;
       setIsWideStage(false);
       try {
         orientationApi?.unlock?.();
@@ -804,6 +839,8 @@ const CricketBroadcastStudio: React.FC<{
       }
       return;
     }
+
+    manualExitLandscapeRef.current = false;
 
     if (el.requestFullscreen) {
       el.requestFullscreen()

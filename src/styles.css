@@ -160,11 +160,10 @@ body {
 
 .stage-wrapper:fullscreen .broadcast-canvas,
 .stage-wrapper.stage-wide-fixed .broadcast-canvas {
-  width: 100vw;
-  height: 100dvh;
+  width: min(100vw, calc(100dvh * 16 / 9));
+  height: min(100dvh, calc(100vw * 9 / 16));
   max-width: 100vw;
   max-height: 100dvh;
-  object-fit: contain;
 }
 
 .stage-exit-wide-btn {
@@ -923,6 +922,15 @@ input[type='range'] {
   .control-dock {
     border-left: none;
     border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .viewer-header {
+    padding: 4px 10px;
+  }
+  .viewer-brand h1 {
+    font-size: 13px;
   }
 }
 

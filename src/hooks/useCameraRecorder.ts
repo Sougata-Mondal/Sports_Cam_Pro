@@ -308,7 +308,23 @@ export function useCameraRecorder(
   useEffect(() => {
     refreshDevices();
     startCamera();
+
+    const onOrientationChange = () => {
+      const track = mediaStreamRef.current?.getVideoTracks()[0];
+      if (!track || settingsRef.current.sourceMode !== 'camera') return;
+      const { w, h } = RESOLUTION_MAP[settingsRef.current.resolution];
+      track
+        .applyConstraints({
+          width: { ideal: w },
+          height: { ideal: h },
+          frameRate: { ideal: settingsRef.current.fps }
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('orientationchange', onOrientationChange);
     return () => {
+      window.removeEventListener('orientationchange', onOrientationChange);
       stopActiveMedia();
     };
   }, []);
