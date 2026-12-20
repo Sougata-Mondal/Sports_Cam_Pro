@@ -87,10 +87,24 @@ export const ViewerPage: React.FC<ViewerPageProps> = ({ roomId }) => {
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
+    const orientationApi = screen.orientation as {
+      lock?: (mode: string) => Promise<void>;
+      unlock?: () => void;
+    };
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      document.exitFullscreen().catch(() => {});
+      try {
+        orientationApi?.unlock?.();
+      } catch {
+        // ignore
+      }
     } else {
-      containerRef.current.requestFullscreen().catch(() => {});
+      containerRef.current
+        .requestFullscreen()
+        .then(() => {
+          orientationApi?.lock?.('landscape')?.catch?.(() => {});
+        })
+        .catch(() => {});
     }
   };
 

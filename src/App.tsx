@@ -57,6 +57,30 @@ const STORAGE_TOURNAMENTS = 'cricket_cam_tournaments_v2';
 const STORAGE_ACTIVE_TOUR = 'cricket_cam_active_tour_v2';
 const STORAGE_MATCH = 'cricket_cam_active_match_v2';
 const STORAGE_VISUAL = 'cricket_cam_visual_v2';
+const STORAGE_LOGOS = 'cricket_cam_logos_v1';
+
+function loadInitialLogos(): { rightCornerLogoDataUrl: string; leftCornerLogoDataUrl: string } {
+  try {
+    const raw = localStorage.getItem(STORAGE_LOGOS);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        rightCornerLogoDataUrl?: string;
+        leftCornerLogoDataUrl?: string;
+      };
+      return {
+        rightCornerLogoDataUrl:
+          typeof parsed.rightCornerLogoDataUrl === 'string'
+            ? parsed.rightCornerLogoDataUrl
+            : '/logo.png',
+        leftCornerLogoDataUrl:
+          typeof parsed.leftCornerLogoDataUrl === 'string' ? parsed.leftCornerLogoDataUrl : ''
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { rightCornerLogoDataUrl: '/logo.png', leftCornerLogoDataUrl: '' };
+}
 
 function clearLegacyStorageOnce() {
   try {
@@ -207,25 +231,32 @@ const CricketBroadcastStudio: React.FC<{
   });
 
   const [visual, setVisual] = useState<ScoreboardVisualConfig>(loadInitialVisual);
-  const [overlay, setOverlay] = useState<OverlayConfig>({
-    showLiveBadge: true,
-    liveBadgeText: 'LIVE',
-    showViewerCount: true,
-    showTicker: false,
-    tickerText: '',
-    showLowerThird: false,
-    lowerThirdTitle: '',
-    lowerThirdSubtitle: '',
-    watermarkText: '',
-    hudMode: 'auto',
-    breakHeading: '',
-    breakSubheading: '',
-    showSquadCard: 'none',
-    activeBanner: null
+  const [overlay, setOverlay] = useState<OverlayConfig>(() => {
+    const logos = loadInitialLogos();
+    return {
+      showLiveBadge: true,
+      liveBadgeText: 'LIVE',
+      showViewerCount: true,
+      showTicker: false,
+      tickerText: '',
+      showLowerThird: false,
+      lowerThirdTitle: '',
+      lowerThirdSubtitle: '',
+      watermarkText: '',
+      rightCornerLogoDataUrl: logos.rightCornerLogoDataUrl,
+      leftCornerLogoDataUrl: logos.leftCornerLogoDataUrl,
+      hudMode: 'auto',
+      breakHeading: '',
+      breakSubheading: '',
+      showSquadCard: 'none',
+      activeBanner: null
+    };
   });
   const [activeTab, setActiveTab] = useState<StudioTab>('tournament');
   const [activeView, setActiveView] = useState<AppView>('studio');
   const [showHotkeys, setShowHotkeys] = useState(false);
+  const [isWideStage, setIsWideStage] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [dbMode, setDbMode] = useState<'postgres' | 'local-file' | 'offline'>('offline');
   const [dbSyncing, setDbSyncing] = useState(false);
   const { canInstall, promptInstall } = usePwaInstall();
@@ -293,6 +324,38 @@ const CricketBroadcastStudio: React.FC<{
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Persist corner logos locally
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_LOGOS,
+        JSON.stringify({
+          rightCornerLogoDataUrl: overlay.rightCornerLogoDataUrl ?? '',
+          leftCornerLogoDataUrl: overlay.leftCornerLogoDataUrl ?? ''
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [overlay.rightCornerLogoDataUrl, overlay.leftCornerLogoDataUrl]);
+
+  // Track fullscreen changes & unlock orientation on exit
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsNativeFullscreen(active);
+      if (!active) {
+        try {
+          (screen.orientation as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // ignore
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
   // Persist state in localStorage + sync to backend DB
@@ -714,11 +777,46 @@ const CricketBroadcastStudio: React.FC<{
   };
 
   const toggleFullscreen = () => {
-    if (!stageRef.current) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const orientationApi = screen.orientation as {
+      lock?: (mode: string) => Promise<void>;
+      unlock?: () => void;
+    };
+
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      document.exitFullscreen().catch(() => {});
+      setIsWideStage(false);
+      try {
+        orientationApi?.unlock?.();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    if (isWideStage) {
+      setIsWideStage(false);
+      try {
+        orientationApi?.unlock?.();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    if (el.requestFullscreen) {
+      el.requestFullscreen()
+        .then(() => {
+          orientationApi?.lock?.('landscape')?.catch?.(() => {});
+        })
+        .catch(() => {
+          setIsWideStage(true);
+          orientationApi?.lock?.('landscape')?.catch?.(() => {});
+        });
     } else {
-      stageRef.current.requestFullscreen().catch(() => {});
+      setIsWideStage(true);
+      orientationApi?.lock?.('landscape')?.catch?.(() => {});
     }
   };
 
@@ -963,7 +1061,10 @@ const CricketBroadcastStudio: React.FC<{
       >
         {/* Live Preview Stage */}
         <section className="stage-column">
-          <div className="stage-wrapper" ref={stageRef}>
+          <div
+            className={`stage-wrapper ${isWideStage ? 'stage-wide-fixed' : ''}`}
+            ref={stageRef}
+          >
             <canvas
               ref={canvasRef}
               className="broadcast-canvas"
@@ -971,6 +1072,15 @@ const CricketBroadcastStudio: React.FC<{
               onPointerMove={handleCanvasPointerMove}
               onPointerUp={handleCanvasPointerUp}
             />
+            {(isWideStage || isNativeFullscreen) && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs stage-exit-wide-btn"
+                onClick={toggleFullscreen}
+              >
+                Exit Wide
+              </button>
+            )}
           </div>
 
           {/* Quick Cricket Scoring Strip */}
@@ -1011,6 +1121,13 @@ const CricketBroadcastStudio: React.FC<{
                   <Download size={12} /> Latest Clip
                 </a>
               )}
+              <button
+                className="btn btn-secondary btn-xs"
+                onClick={toggleFullscreen}
+                title="Expand to Wide Fullscreen"
+              >
+                <Maximize2 size={12} /> Wide
+              </button>
               <button
                 className="btn btn-secondary btn-xs"
                 onClick={() => setActiveTab('tournament')}

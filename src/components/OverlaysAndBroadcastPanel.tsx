@@ -3,8 +3,10 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Image as ImageIcon,
   Radio,
-  Tv
+  Tv,
+  Upload
 } from 'lucide-react';
 import { BroadcastState, OverlayConfig } from '../types/cricket';
 
@@ -48,6 +50,22 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
     navigator.clipboard.writeText(url).catch(() => {});
     setCopiedUrl(true);
     setTimeout(() => setCopiedUrl(false), 1800);
+  };
+
+  const handleCornerLogoUpload = (side: 'right' | 'left', file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const dataUrl = reader.result as string;
+        setOverlay((p) =>
+          side === 'right'
+            ? { ...p, rightCornerLogoDataUrl: dataUrl }
+            : { ...p, leftCornerLogoDataUrl: dataUrl }
+        );
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -178,7 +196,83 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
         </div>
       </div>
 
-      {/* Cricket Celebration Banners & SFX */}
+      {/* Broadcast Corner Logos */}
+      <div className="card">
+        <div className="card-header">
+          <span><ImageIcon size={14} /> Broadcast Corner Logos</span>
+        </div>
+        <div className="row-2">
+          <div className="field">
+            <span>Top-Right Logo (Above LIVE)</span>
+            <div className="logo-upload-row">
+              {overlay.rightCornerLogoDataUrl && (
+                <img
+                  src={overlay.rightCornerLogoDataUrl}
+                  alt="Right Logo"
+                  className="team-logo-thumb"
+                />
+              )}
+              <label className="btn btn-secondary btn-xs upload-btn">
+                <Upload size={12} /> Upload
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => handleCornerLogoUpload('right', e.target.files?.[0])}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => setOverlay((p) => ({ ...p, rightCornerLogoDataUrl: '/logo.png' }))}
+              >
+                Default
+              </button>
+              {overlay.rightCornerLogoDataUrl && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() => setOverlay((p) => ({ ...p, rightCornerLogoDataUrl: '' }))}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="field">
+            <span>Top-Left Logo (Optional)</span>
+            <div className="logo-upload-row">
+              {overlay.leftCornerLogoDataUrl && (
+                <img
+                  src={overlay.leftCornerLogoDataUrl}
+                  alt="Left Logo"
+                  className="team-logo-thumb"
+                />
+              )}
+              <label className="btn btn-secondary btn-xs upload-btn">
+                <Upload size={12} /> Upload
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => handleCornerLogoUpload('left', e.target.files?.[0])}
+                />
+              </label>
+              {overlay.leftCornerLogoDataUrl && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() => setOverlay((p) => ({ ...p, leftCornerLogoDataUrl: '' }))}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Free Break HUD (Between Matches) */}
       <div className="card">
         <div className="card-header">

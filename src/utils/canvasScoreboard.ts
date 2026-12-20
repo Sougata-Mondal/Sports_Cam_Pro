@@ -472,7 +472,22 @@ export function renderCricketOverlay(
       : null;
   let bounds: ScoreboardBounds | null = null;
 
-  // 1. Top-Left Tournament Pill
+  // 1. Optional Top-Left Logo + Tournament Pill
+  let leftStartX = Math.round(28 * unit);
+  const leftLogoImg = getCachedImage(overlay.leftCornerLogoDataUrl);
+  if (leftLogoImg) {
+    ctx.save();
+    const maxH = Math.round(54 * unit);
+    const ratio = (leftLogoImg.naturalWidth || 1) / (leftLogoImg.naturalHeight || 1);
+    const drawW = Math.min(Math.round(130 * unit), maxH * ratio);
+    const drawH = drawW / ratio;
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 8 * unit;
+    ctx.drawImage(leftLogoImg, leftStartX, Math.round(22 * unit), drawW, drawH);
+    ctx.restore();
+    leftStartX += Math.round(drawW + 14 * unit);
+  }
+
   if (match && match.tournamentName.trim()) {
     ctx.save();
     const superSuffix = match.superOverCount
@@ -481,8 +496,8 @@ export function renderCricketOverlay(
     const stageSuffix = match.matchStage.trim() ? `  •  ${match.matchStage.toUpperCase()}` : '';
     const label = `${match.tournamentName.toUpperCase()}${stageSuffix}${superSuffix}`;
     ctx.font = `700 ${Math.round(12 * unit)}px Inter, sans-serif`;
-    const tw = Math.min(canvasW * 0.45, ctx.measureText(label).width + 26 * unit);
-    const tx = Math.round(28 * unit);
+    const tw = Math.min(canvasW * 0.44, ctx.measureText(label).width + 26 * unit);
+    const tx = leftStartX;
     const ty = Math.round(28 * unit);
     drawRoundedRect(ctx, tx, ty, tw, 30 * unit, 6 * unit);
     ctx.fillStyle = 'rgba(10, 15, 28, 0.82)';
@@ -494,91 +509,66 @@ export function renderCricketOverlay(
     ctx.fillStyle = palette.accent;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, tx + 13 * unit, ty + 15.5 * unit);
+    ctx.fillText(label, tx + 13 * unit, ty + 15.5 * unit, tw - 20 * unit);
     ctx.restore();
   }
 
-  // 2. Top-Right LIVE / REC Badges
-  if (overlay.showLiveBadge || isRecording || isLive) {
-    ctx.save();
-    let badgeX = canvasW - Math.round(28 * unit);
-    const badgeY = Math.round(28 * unit);
+  // 2. Top-Right Corner Team Logo (Always Shown) + LIVE Badge Below Logo (No REC badge on screen)
+  void isRecording;
+  {
+    const rightEdge = canvasW - Math.round(28 * unit);
+    const rightTopY = Math.round(22 * unit);
+    const rightLogoImg = getCachedImage(
+      overlay.rightCornerLogoDataUrl || overlay.watermarkDataUrl
+    );
+    let rightLogoCenterX: number | null = null;
+    let liveTopY = Math.round(28 * unit);
 
-    if (isRecording) {
-      const recW = Math.round(88 * unit);
-      const recH = Math.round(30 * unit);
-      badgeX -= recW;
-      drawRoundedRect(ctx, badgeX, badgeY, recW, recH, 6 * unit);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.7)';
-      ctx.lineWidth = 1.5 * unit;
-      ctx.stroke();
-
-      const blink = Math.floor(nowMs / 550) % 2 === 0;
-      ctx.beginPath();
-      ctx.arc(badgeX + 17 * unit, badgeY + recH / 2, 5 * unit, 0, Math.PI * 2);
-      ctx.fillStyle = blink ? '#ef4444' : '#7f1d1d';
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.round(13 * unit)}px Inter, sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('REC', badgeX + 29 * unit, badgeY + recH / 2 + 1);
-      badgeX -= 10 * unit;
+    if (rightLogoImg) {
+      ctx.save();
+      const maxH = Math.round(56 * unit);
+      const ratio = (rightLogoImg.naturalWidth || 1) / (rightLogoImg.naturalHeight || 1);
+      const drawW = Math.min(Math.round(140 * unit), maxH * ratio);
+      const drawH = drawW / ratio;
+      const lx = rightEdge - drawW;
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 8 * unit;
+      ctx.drawImage(rightLogoImg, lx, rightTopY, drawW, drawH);
+      ctx.restore();
+      rightLogoCenterX = lx + drawW / 2;
+      liveTopY = Math.round(rightTopY + drawH + 8 * unit);
     }
 
-    if (overlay.showLiveBadge) {
+    if (overlay.showLiveBadge || isLive) {
+      ctx.save();
       const text = overlay.liveBadgeText.trim() || 'LIVE';
       const viewerPart =
         overlay.showViewerCount && isLive ? `  •  ${viewerCount} WATCHING` : '';
-      ctx.font = `800 ${Math.round(13 * unit)}px Inter, sans-serif`;
+      ctx.font = `800 ${Math.round(12 * unit)}px Inter, sans-serif`;
       const textW = ctx.measureText(text + viewerPart).width;
-      const liveW = Math.round(36 * unit + textW);
-      const liveH = Math.round(30 * unit);
-      badgeX -= liveW;
+      const liveW = Math.round(32 * unit + textW);
+      const liveH = Math.round(26 * unit);
 
-      drawRoundedRect(ctx, badgeX, badgeY, liveW, liveH, 6 * unit);
-      ctx.fillStyle = isLive ? 'rgba(220, 38, 38, 0.94)' : 'rgba(15, 23, 42, 0.82)';
+      let badgeX = rightEdge - liveW;
+      if (rightLogoCenterX !== null) {
+        badgeX = Math.min(rightEdge - liveW, rightLogoCenterX - liveW / 2);
+      }
+
+      drawRoundedRect(ctx, badgeX, liveTopY, liveW, liveH, 6 * unit);
+      ctx.fillStyle = isLive ? 'rgba(220, 38, 38, 0.94)' : 'rgba(15, 23, 42, 0.85)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(badgeX + 15 * unit, badgeY + liveH / 2, 4.5 * unit, 0, Math.PI * 2);
+      ctx.arc(badgeX + 13 * unit, liveTopY + liveH / 2, 4 * unit, 0, Math.PI * 2);
       ctx.fillStyle = isLive ? '#ffffff' : '#ef4444';
       ctx.fill();
 
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text + viewerPart, badgeX + 25 * unit, badgeY + liveH / 2 + 1);
+      ctx.fillText(text + viewerPart, badgeX + 22 * unit, liveTopY + liveH / 2 + 1);
+      ctx.restore();
     }
-    ctx.restore();
-  }
-
-  // 3. Watermark / Channel Logo
-  if (overlay.watermarkDataUrl || overlay.watermarkText.trim()) {
-    ctx.save();
-    const wmImg = getCachedImage(overlay.watermarkDataUrl);
-    const wx = canvasW - Math.round(28 * unit);
-    const wy = Math.round(70 * unit);
-    if (wmImg) {
-      const maxH = Math.round(38 * unit);
-      const ratio = wmImg.naturalWidth / wmImg.naturalHeight;
-      const drawW = Math.min(Math.round(135 * unit), maxH * ratio);
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(wmImg, wx - drawW, wy, drawW, maxH);
-    } else if (overlay.watermarkText.trim()) {
-      ctx.globalAlpha = 0.72;
-      ctx.font = `700 ${Math.round(14 * unit)}px Oswald, Inter, sans-serif`;
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.shadowColor = 'rgba(0,0,0,0.75)';
-      ctx.shadowBlur = 6;
-      ctx.fillText(overlay.watermarkText.trim().toUpperCase(), wx, wy);
-    }
-    ctx.restore();
   }
 
   // 4. Score HUD Area: Break HUD / Pre-Match Toss HUD / Live Main Scorecard

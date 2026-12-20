@@ -192,6 +192,8 @@ export interface OverlayConfig {
   lowerThirdSubtitle: string;
   watermarkText: string;
   watermarkDataUrl?: string;
+  rightCornerLogoDataUrl?: string;
+  leftCornerLogoDataUrl?: string;
   hudMode?: 'auto' | 'break';
   breakHeading?: string;
   breakSubheading?: string;

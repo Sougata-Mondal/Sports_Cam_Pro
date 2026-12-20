@@ -4,6 +4,7 @@ import {
   BarChart3,
   Camera,
   Circle,
+  Image as ImageIcon,
   LogOut,
   Mic,
   Palette,
@@ -11,6 +12,7 @@ import {
   Shield,
   Sparkles,
   Trophy,
+  Upload,
   Wifi,
   WifiOff
 } from 'lucide-react';
@@ -76,6 +78,8 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
     lowerThirdTitle: '',
     lowerThirdSubtitle: '',
     watermarkText: '',
+    rightCornerLogoDataUrl: '/logo.png',
+    leftCornerLogoDataUrl: '',
     hudMode: 'auto',
     breakHeading: '',
     breakSubheading: '',
@@ -447,6 +451,105 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
 
             {activeTab === 'extras' && (
               <div className="panel-stack">
+                <div className="card">
+                  <div className="card-header">
+                    <span><ImageIcon size={14} /> Broadcast Corner Logos</span>
+                  </div>
+                  <div className="row-2">
+                    <div className="field">
+                      <span>Top-Right Logo (Above LIVE)</span>
+                      <div className="logo-upload-row">
+                        {overlay.rightCornerLogoDataUrl && (
+                          <img
+                            src={overlay.rightCornerLogoDataUrl}
+                            alt="Right Logo"
+                            className="team-logo-thumb"
+                          />
+                        )}
+                        <label className="btn btn-secondary btn-xs upload-btn">
+                          <Upload size={12} /> Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setOverlay((p) => ({
+                                    ...p,
+                                    rightCornerLogoDataUrl: reader.result as string
+                                  }));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                        {overlay.rightCornerLogoDataUrl && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() =>
+                              setOverlay((p) => ({ ...p, rightCornerLogoDataUrl: '' }))
+                            }
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="field">
+                      <span>Top-Left Logo (Optional)</span>
+                      <div className="logo-upload-row">
+                        {overlay.leftCornerLogoDataUrl && (
+                          <img
+                            src={overlay.leftCornerLogoDataUrl}
+                            alt="Left Logo"
+                            className="team-logo-thumb"
+                          />
+                        )}
+                        <label className="btn btn-secondary btn-xs upload-btn">
+                          <Upload size={12} /> Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setOverlay((p) => ({
+                                    ...p,
+                                    leftCornerLogoDataUrl: reader.result as string
+                                  }));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                        {overlay.leftCornerLogoDataUrl && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            onClick={() =>
+                              setOverlay((p) => ({ ...p, leftCornerLogoDataUrl: '' }))
+                            }
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="card">
                   <div className="card-header">
                     <span>Break / Idle Score HUD</span>
