@@ -5,15 +5,12 @@ import {
   Camera,
   Circle,
   LogOut,
-  Megaphone,
   Mic,
   Palette,
   RefreshCw,
   Shield,
   Sparkles,
   Trophy,
-  Upload,
-  Volume2,
   Wifi,
   WifiOff
 } from 'lucide-react';
@@ -87,8 +84,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
   });
 
   const [activeTab, setActiveTab] = useState<ScorerTab>('score');
-  const [customBannerText, setCustomBannerText] = useState('INNINGS BREAK');
-  const [customBannerSub, setCustomBannerSub] = useState('');
 
   const skipNextPushRef = useRef(false);
 
@@ -170,12 +165,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
   const batTeam =
     match && teamA && teamB
       ? match.innings.battingTeamId === teamA.id
-        ? teamA
-        : teamB
-      : null;
-  const bowlTeam =
-    match && teamA && teamB
-      ? match.innings.bowlingTeamId === teamA.id
         ? teamA
         : teamB
       : null;
@@ -264,17 +253,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
     }));
     setActiveTab('teams');
     triggerBanner('MATCH RESULT', bannerSub, '#16a34a', 'scorecard-swipe');
-  };
-
-  const handleWatermarkFile = (file?: File) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setOverlay((p) => ({ ...p, watermarkDataUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   return (
@@ -471,91 +449,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
               <div className="panel-stack">
                 <div className="card">
                   <div className="card-header">
-                    <span><Sparkles size={14} /> Banners &amp; Soundboard</span>
-                  </div>
-                  <div className="chip-grid">
-                    <button
-                      className="btn btn-primary btn-xs"
-                      onClick={() =>
-                        triggerBanner(
-                          'FOUR!',
-                          `${batTeam ? batTeam.name : 'Great'} boundary!`,
-                          '#0284c7',
-                          'scorecard-swipe'
-                        )
-                      }
-                    >
-                      FOUR!
-                    </button>
-                    <button
-                      className="btn btn-primary btn-xs"
-                      onClick={() =>
-                        triggerBanner('MAXIMUM SIX!', 'Into the crowd!', '#16a34a', 'scorecard-swipe')
-                      }
-                    >
-                      SIX!
-                    </button>
-                    <button
-                      className="btn btn-danger btn-xs"
-                      onClick={() =>
-                        triggerBanner(
-                          'WICKET!',
-                          `${bowlTeam ? bowlTeam.name : 'Bowling team'} strikes!`,
-                          '#dc2626',
-                          'scorecard-swipe'
-                        )
-                      }
-                    >
-                      WICKET!
-                    </button>
-                    <button
-                      className="btn btn-warning btn-xs"
-                      onClick={() =>
-                        triggerBanner(
-                          'DRINKS BREAK',
-                          batTeam && bowlTeam ? `${batTeam.shortName} vs ${bowlTeam.shortName}` : 'Official Break',
-                          '#d97706'
-                        )
-                      }
-                    >
-                      DRINKS
-                    </button>
-                  </div>
-
-                  <div className="row-2 mt-sm">
-                    <input
-                      type="text"
-                      value={customBannerText}
-                      onChange={(e) => setCustomBannerText(e.target.value)}
-                      placeholder="Banner Headline"
-                    />
-                    <div className="inline-input-btn">
-                      <input
-                        type="text"
-                        value={customBannerSub}
-                        onChange={(e) => setCustomBannerSub(e.target.value)}
-                        placeholder="Subtitle"
-                      />
-                      <button
-                        className="btn btn-primary btn-xs"
-                        onClick={() => triggerBanner(customBannerText, customBannerSub, '#f97316')}
-                      >
-                        Show
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="sfx-bar mt-sm">
-                    <span><Volume2 size={13} /> Camera SFX:</span>
-                    <button className="btn btn-ghost btn-xs" onClick={() => sendRemoteCommand('trigger-sfx', 'whistle')}>Whistle</button>
-                    <button className="btn btn-ghost btn-xs" onClick={() => sendRemoteCommand('trigger-sfx', 'horn')}>Stadium Horn</button>
-                    <button className="btn btn-ghost btn-xs" onClick={() => sendRemoteCommand('trigger-sfx', 'buzzer')}>Buzzer</button>
-                    <button className="btn btn-ghost btn-xs" onClick={() => sendRemoteCommand('trigger-sfx', 'chime')}>Chime</button>
-                  </div>
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
                     <span>Break / Idle Score HUD</span>
                     <button
                       className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
@@ -588,91 +481,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                         placeholder="e.g. Match 2 starts at 4:00 PM"
                       />
                     </label>
-                  </div>
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
-                    <span><Megaphone size={14} /> Lower-Third, Ticker &amp; Watermark</span>
-                  </div>
-                  <div className="toggle-row">
-                    <label className="toggle-inline">
-                      <input
-                        type="checkbox"
-                        checked={overlay.showLowerThird}
-                        onChange={(e) => setOverlay((p) => ({ ...p, showLowerThird: e.target.checked }))}
-                      />
-                      Show Lower-Third Card
-                    </label>
-                    <label className="toggle-inline">
-                      <input
-                        type="checkbox"
-                        checked={overlay.showTicker}
-                        onChange={(e) => setOverlay((p) => ({ ...p, showTicker: e.target.checked }))}
-                      />
-                      Scrolling Ticker
-                    </label>
-                  </div>
-
-                  <div className="row-2 mt-sm">
-                    <label className="field">
-                      <span>Lower-Third Title</span>
-                      <input
-                        type="text"
-                        value={overlay.lowerThirdTitle}
-                        onChange={(e) => setOverlay((p) => ({ ...p, lowerThirdTitle: e.target.value }))}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>Lower-Third Subtitle</span>
-                      <input
-                        type="text"
-                        value={overlay.lowerThirdSubtitle}
-                        onChange={(e) => setOverlay((p) => ({ ...p, lowerThirdSubtitle: e.target.value }))}
-                      />
-                    </label>
-                  </div>
-
-                  <label className="field mt-sm">
-                    <span>Ticker Text</span>
-                    <input
-                      type="text"
-                      value={overlay.tickerText}
-                      onChange={(e) => setOverlay((p) => ({ ...p, tickerText: e.target.value }))}
-                    />
-                  </label>
-
-                  <div className="row-2 mt-sm">
-                    <label className="field">
-                      <span>Channel Watermark Text</span>
-                      <input
-                        type="text"
-                        value={overlay.watermarkText}
-                        onChange={(e) => setOverlay((p) => ({ ...p, watermarkText: e.target.value }))}
-                      />
-                    </label>
-                    <div className="field">
-                      <span>Watermark Logo (PNG)</span>
-                      <div className="logo-upload-row">
-                        <label className="btn btn-secondary btn-xs upload-btn">
-                          <Upload size={12} /> Upload Logo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            hidden
-                            onChange={(e) => handleWatermarkFile(e.target.files?.[0])}
-                          />
-                        </label>
-                        {overlay.watermarkDataUrl && (
-                          <button
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => setOverlay((p) => ({ ...p, watermarkDataUrl: undefined }))}
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>

@@ -1132,8 +1132,6 @@ const CricketBroadcastStudio: React.FC<{
               <OverlaysAndBroadcastPanel
                 overlay={overlay}
                 setOverlay={setOverlay}
-                batTeam={batTeam}
-                bowlTeam={bowlTeam}
                 broadcastState={broadcastState}
                 scorerCount={scorerCount}
                 lanUrls={lanUrls}
@@ -1142,8 +1140,6 @@ const CricketBroadcastStudio: React.FC<{
                 onStopWebRTC={stopWebRTCBroadcast}
                 onStartRtmp={startRtmpBroadcast}
                 onStopRtmp={stopRtmpBroadcast}
-                onTriggerBanner={triggerBanner}
-                onTriggerSfx={triggerSfx}
               />
             )}
 
