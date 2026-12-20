@@ -32,7 +32,6 @@ interface CricketScoringPanelProps {
   onUpdateMatch: (updater: (prev: CricketMatchState) => CricketMatchState) => void;
   onFinishMatch: (winnerTeamId: string | undefined, resultText: string) => void;
   onGoToTeams: () => void;
-  isScorerOnly?: boolean;
   onTriggerBanner: (
     text: string,
     subtext: string,
@@ -51,7 +50,6 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   onUpdateMatch,
   onFinishMatch,
   onGoToTeams,
-  isScorerOnly = false,
   onTriggerBanner,
   onTriggerSfx
 }) => {
@@ -65,20 +63,12 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           <div className="card-header">
             <span>No Active Match</span>
           </div>
-          {isScorerOnly ? (
-            <p className="muted-note">
-              Connected to Room. Waiting for the Main Website studio to start or load a match for live scoring.
-            </p>
-          ) : (
-            <>
-              <p className="muted-note">
-                Create a tournament, add your teams and player names, then load a match to start live scoring.
-              </p>
-              <button className="btn btn-primary btn-sm mt-sm" onClick={onGoToTeams}>
-                Go to Teams &amp; Tournament Setup
-              </button>
-            </>
-          )}
+          <p className="muted-note">
+            Create a tournament, add your teams and player names, then load a match to start live scoring.
+          </p>
+          <button className="btn btn-primary btn-sm mt-sm" onClick={onGoToTeams}>
+            Go to Teams &amp; Tournament Setup
+          </button>
         </div>
       </div>
     );

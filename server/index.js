@@ -16,13 +16,11 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PORT = Number(process.env.PORT) || 3000;
 const AUTH_USERNAME = process.env.AUTH_USERNAME || 'Procam2026';
 const AUTH_PASSWORD = process.env.AUTH_PASSWORD || 'Bajrang@2024';
-const SCORER_USERNAME = process.env.SCORER_USERNAME || 'Remote Scoring';
-const SCORER_PASSWORD = process.env.SCORER_PASSWORD || 'Scoring@2026';
 const AUTH_SECRET =
   process.env.AUTH_SECRET ||
   crypto
     .createHash('sha256')
-    .update(`cricket-cam-pro:${AUTH_USERNAME}:${AUTH_PASSWORD}:${SCORER_USERNAME}:session`)
+    .update(`cricket-cam-pro:${AUTH_USERNAME}:${AUTH_PASSWORD}:session`)
     .digest('hex');
 const SESSION_COOKIE = 'cricket_cam_session';
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,9 +32,9 @@ function safeEqualString(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function createSessionToken(username, role = 'admin') {
+function createSessionToken(username) {
   const payload = Buffer.from(
-    JSON.stringify({ u: username, r: role, exp: Date.now() + SESSION_MAX_AGE_MS })
+    JSON.stringify({ u: username, exp: Date.now() + SESSION_MAX_AGE_MS })
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
@@ -52,12 +50,8 @@ function verifySessionToken(token) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data?.u || typeof data.exp !== 'number' || Date.now() > data.exp) return null;
-    if (data.r === 'scorer') {
-      if (!safeEqualString(data.u, SCORER_USERNAME)) return null;
-      return { username: data.u, role: 'scorer' };
-    }
     if (!safeEqualString(data.u, AUTH_USERNAME)) return null;
-    return { username: data.u, role: 'admin' };
+    return { username: data.u };
   } catch {
     return null;
   }
@@ -129,34 +123,18 @@ app.get('/api/auth/me', (req, res) => {
   if (!user) {
     return res.status(200).json({ authenticated: false });
   }
-  res.json({ authenticated: true, username: user.username, role: user.role });
+  res.json({ authenticated: true, username: user.username });
 });
 
 app.post('/api/login', (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
-  const mode = req.body?.mode === 'scorer' ? 'scorer' : req.body?.mode === 'studio' ? 'studio' : 'any';
 
-  let authedUser = null;
-  if (
-    (mode === 'studio' || mode === 'any') &&
-    safeEqualString(username, AUTH_USERNAME) &&
-    safeEqualString(password, AUTH_PASSWORD)
-  ) {
-    authedUser = { username: AUTH_USERNAME, role: 'admin' };
-  } else if (
-    (mode === 'scorer' || mode === 'any') &&
-    safeEqualString(username, SCORER_USERNAME) &&
-    safeEqualString(password, SCORER_PASSWORD)
-  ) {
-    authedUser = { username: SCORER_USERNAME, role: 'scorer' };
-  }
-
-  if (!authedUser) {
+  if (!safeEqualString(username, AUTH_USERNAME) || !safeEqualString(password, AUTH_PASSWORD)) {
     return res.status(401).json({ ok: false, error: 'Invalid username or password' });
   }
 
-  const token = createSessionToken(authedUser.username, authedUser.role);
+  const token = createSessionToken(AUTH_USERNAME);
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -165,7 +143,7 @@ app.post('/api/login', (req, res) => {
     maxAge: SESSION_MAX_AGE_MS,
     path: '/'
   });
-  res.json({ ok: true, username: authedUser.username, role: authedUser.role });
+  res.json({ ok: true, username: AUTH_USERNAME });
 });
 
 app.post('/api/logout', (_req, res) => {

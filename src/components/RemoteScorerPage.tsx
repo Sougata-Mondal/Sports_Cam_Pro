@@ -45,7 +45,6 @@ interface ActiveCameraRoom {
 interface RemoteScorerPageProps {
   initialRoomId?: string;
   username: string;
-  isScorerOnly?: boolean;
   onBackToCameraStudio: () => void;
   onLogout: () => void;
 }
@@ -55,7 +54,6 @@ type ScorerTab = 'score' | 'extras' | 'design' | 'teams' | 'tournaments';
 export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
   initialRoomId,
   username,
-  isScorerOnly = false,
   onBackToCameraStudio,
   onLogout
 }) => {
@@ -253,7 +251,7 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
       breakHeading: 'MATCH RESULT',
       breakSubheading: stageAndTeams
     }));
-    setActiveTab(isScorerOnly ? 'score' : 'teams');
+    setActiveTab('teams');
     triggerBanner('MATCH RESULT', bannerSub, '#16a34a', 'scorecard-swipe');
   };
 
@@ -275,11 +273,9 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
         </div>
 
         <div className="topbar-actions">
-          {!isScorerOnly && (
-            <button className="btn btn-secondary btn-sm" onClick={onBackToCameraStudio}>
-              <ArrowLeft size={14} /> Camera Mode
-            </button>
-          )}
+          <button className="btn btn-secondary btn-sm" onClick={onBackToCameraStudio}>
+            <ArrowLeft size={14} /> Camera Mode
+          </button>
           <button
             className="btn btn-secondary btn-sm"
             onClick={onLogout}
@@ -294,7 +290,7 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
         <div className="scorer-connect-wrap">
           <div className="card card-accent scorer-connect-card">
             <div className="card-header">
-              <span><Wifi size={14} /> Enter Room ID for Remote Scoring</span>
+              <span><Wifi size={14} /> Connect to Camera Device</span>
               <button
                 className="btn btn-ghost btn-xs"
                 onClick={fetchActiveRooms}
@@ -327,19 +323,13 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
             )}
 
             <label className="field">
-              <span>Enter Camera Room ID</span>
+              <span>Or Enter Camera Room ID</span>
               <div className="inline-input-btn">
                 <input
                   type="text"
                   value={roomInput}
                   onChange={(e) => setRoomInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && roomInput.trim()) {
-                      setConnectedRoomId(roomInput.trim());
-                    }
-                  }}
                   placeholder="e.g. cricket-a1b2"
-                  autoFocus
                 />
                 <button
                   className="btn btn-primary btn-sm"
@@ -351,9 +341,7 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
               </div>
             </label>
             <p className="muted-note mt-sm">
-              {isScorerOnly
-                ? 'Signed in as Remote Scoring. Enter the Room ID from the Main Studio device to control live scoring only.'
-                : 'Open Live Studio on your Camera Phone first, then connect here from your 2nd phone to control runs, wickets, batters, bowlers, banners, and tournaments live.'}
+              Open <strong>Live Studio</strong> on your Camera Phone first, then connect here from your 2nd phone to control runs, wickets, batters, bowlers, banners, and tournaments live.
             </p>
           </div>
         </div>
@@ -377,31 +365,27 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
             )}
 
             <div className="quick-center">
-              {!isScorerOnly && (
-                <>
-                  <button
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => sendRemoteCommand('toggle-record')}
-                    title="Start/Stop Recording on Camera Device"
-                  >
-                    <Circle size={12} className="rec-dot" /> Remote Rec
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => sendRemoteCommand('toggle-mic')}
-                    title="Mute/Unmute Camera Mic"
-                  >
-                    <Mic size={12} /> Mic
-                  </button>
-                  <button
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => sendRemoteCommand('snapshot')}
-                    title="Take Photo Snapshot on Camera"
-                  >
-                    <Camera size={12} /> Snap
-                  </button>
-                </>
-              )}
+              <button
+                className="btn btn-secondary btn-xs"
+                onClick={() => sendRemoteCommand('toggle-record')}
+                title="Start/Stop Recording on Camera Device"
+              >
+                <Circle size={12} className="rec-dot" /> Remote Rec
+              </button>
+              <button
+                className="btn btn-secondary btn-xs"
+                onClick={() => sendRemoteCommand('toggle-mic')}
+                title="Mute/Unmute Camera Mic"
+              >
+                <Mic size={12} /> Mic
+              </button>
+              <button
+                className="btn btn-secondary btn-xs"
+                onClick={() => sendRemoteCommand('snapshot')}
+                title="Take Photo Snapshot on Camera"
+              >
+                <Camera size={12} /> Snap
+              </button>
               <button
                 className="btn btn-ghost btn-xs"
                 onClick={() => setConnectedRoomId('')}
@@ -412,43 +396,41 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
           </div>
 
           {/* Mobile-Friendly Tabs */}
-          {!isScorerOnly && (
-            <nav className="dock-tabs dock-tabs-5 scorer-tabs">
-              <button
-                className={`dock-tab ${activeTab === 'score' ? 'dock-tab-active' : ''}`}
-                onClick={() => setActiveTab('score')}
-              >
-                <Trophy size={14} /> Score
-              </button>
-              <button
-                className={`dock-tab ${activeTab === 'extras' ? 'dock-tab-active' : ''}`}
-                onClick={() => setActiveTab('extras')}
-              >
-                <Sparkles size={14} /> Extras
-              </button>
-              <button
-                className={`dock-tab ${activeTab === 'design' ? 'dock-tab-active' : ''}`}
-                onClick={() => setActiveTab('design')}
-              >
-                <Palette size={14} /> Design
-              </button>
-              <button
-                className={`dock-tab ${activeTab === 'teams' ? 'dock-tab-active' : ''}`}
-                onClick={() => setActiveTab('teams')}
-              >
-                <Shield size={14} /> Teams
-              </button>
-              <button
-                className={`dock-tab ${activeTab === 'tournaments' ? 'dock-tab-active' : ''}`}
-                onClick={() => setActiveTab('tournaments')}
-              >
-                <BarChart3 size={14} /> Stats
-              </button>
-            </nav>
-          )}
+          <nav className="dock-tabs dock-tabs-5 scorer-tabs">
+            <button
+              className={`dock-tab ${activeTab === 'score' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('score')}
+            >
+              <Trophy size={14} /> Score
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'extras' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('extras')}
+            >
+              <Sparkles size={14} /> Extras
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'design' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('design')}
+            >
+              <Palette size={14} /> Design
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'teams' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('teams')}
+            >
+              <Shield size={14} /> Teams
+            </button>
+            <button
+              className={`dock-tab ${activeTab === 'tournaments' ? 'dock-tab-active' : ''}`}
+              onClick={() => setActiveTab('tournaments')}
+            >
+              <BarChart3 size={14} /> Stats
+            </button>
+          </nav>
 
           <div className="scorer-content">
-            {(isScorerOnly || activeTab === 'score') && (
+            {activeTab === 'score' && (
               <CricketScoringPanel
                 match={match}
                 teamA={teamA}
@@ -458,13 +440,12 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                 onUpdateMatch={(updater) => setMatch((prev) => (prev ? updater(prev) : null))}
                 onFinishMatch={handleFinishMatch}
                 onGoToTeams={() => setActiveTab('teams')}
-                isScorerOnly={isScorerOnly}
                 onTriggerBanner={triggerBanner}
                 onTriggerSfx={(cue: SoundCue) => sendRemoteCommand('trigger-sfx', cue)}
               />
             )}
 
-            {!isScorerOnly && activeTab === 'extras' && (
+            {activeTab === 'extras' && (
               <div className="panel-stack">
                 <div className="card">
                   <div className="card-header">

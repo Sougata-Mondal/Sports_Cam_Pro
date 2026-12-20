@@ -44,7 +44,7 @@ import { ScoreboardDesignPanel } from './components/ScoreboardDesignPanel';
 import { OverlaysAndBroadcastPanel } from './components/OverlaysAndBroadcastPanel';
 import { CameraAndClipsPanel } from './components/CameraAndClipsPanel';
 import { MyTournamentsSection } from './components/MyTournamentsSection';
-import { AuthRole, LoginPage } from './components/LoginPage';
+import { LoginPage } from './components/LoginPage';
 import { RemoteScorerPage } from './components/RemoteScorerPage';
 import { ViewerPage } from './components/ViewerPage';
 import { SyncedStudioPayload, useStudioSync } from './hooks/useStudioSync';
@@ -104,7 +104,6 @@ export function App() {
     'checking'
   );
   const [authUsername, setAuthUsername] = useState<string>('');
-  const [authRole, setAuthRole] = useState<AuthRole>('admin');
   const [deviceMode, setDeviceMode] = useState<'studio' | 'scorer'>(
     scorerRoom ? 'scorer' : 'studio'
   );
@@ -117,7 +116,6 @@ export function App() {
         if (cancelled) return;
         if (data?.authenticated) {
           setAuthUsername(data.username || '');
-          setAuthRole(data.role === 'scorer' ? 'scorer' : 'admin');
           setAuthStatus('authenticated');
         } else {
           setAuthStatus('unauthenticated');
@@ -134,8 +132,6 @@ export function App() {
   const handleLogout = async () => {
     await fetch('/api/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     setAuthUsername('');
-    setAuthRole('admin');
-    setDeviceMode(scorerRoom ? 'scorer' : 'studio');
     setAuthStatus('unauthenticated');
   };
 
@@ -146,9 +142,8 @@ export function App() {
   if (authStatus === 'unauthenticated') {
     return (
       <LoginPage
-        onLoginSuccess={(user, role) => {
+        onLoginSuccess={(user) => {
           setAuthUsername(user);
-          setAuthRole(role);
           setAuthStatus('authenticated');
         }}
       />
@@ -159,15 +154,12 @@ export function App() {
     return <ViewerPage roomId={watchRoom} />;
   }
 
-  if (authRole === 'scorer' || deviceMode === 'scorer') {
+  if (deviceMode === 'scorer') {
     return (
       <RemoteScorerPage
         initialRoomId={scorerRoom || undefined}
         username={authUsername}
-        isScorerOnly={authRole === 'scorer'}
-        onBackToCameraStudio={() => {
-          if (authRole !== 'scorer') setDeviceMode('studio');
-        }}
+        onBackToCameraStudio={() => setDeviceMode('studio')}
         onLogout={handleLogout}
       />
     );
