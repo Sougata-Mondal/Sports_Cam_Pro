@@ -1469,6 +1469,77 @@ input[type='range'] {
   gap: 14px;
 }
 
+.login-mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 14px;
+  border-radius: 12px;
+  background: rgba(15, 29, 64, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.12s ease, background 0.16s ease;
+}
+
+.login-mode-btn:hover {
+  border-color: #f97316;
+  background: rgba(20, 38, 82, 0.96);
+  transform: translateY(-1px);
+}
+
+.login-mode-btn-scorer {
+  border-color: rgba(249, 115, 22, 0.42);
+}
+
+.login-mode-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.login-mode-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.login-mode-copy strong {
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.login-mode-copy span {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+
+.login-mode-arrow {
+  color: #fb923c;
+  flex-shrink: 0;
+}
+
+.login-back-btn {
+  align-self: flex-start;
+  padding-left: 0;
+  color: #fb923c;
+}
+
 .login-error {
   display: flex;
   align-items: center;
