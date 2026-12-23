@@ -6,7 +6,6 @@ import {
   LayoutGrid,
   Play,
   RotateCcw,
-  Target,
   Undo2
 } from 'lucide-react';
 import {
@@ -14,15 +13,18 @@ import {
   CricketMatchState,
   CricketTeam,
   InningsSnapshot,
-  OverlayConfig
+  OverlayConfig,
+  WicketType
 } from '../types/cricket';
 import { formatOvers } from '../utils/canvasScoreboard';
 import {
   evaluateSecondInningsResult,
+  formatWicketDismissal,
   getPlayingPlayersForTeam,
   isFirstInningsFinished
 } from '../presets/cricketDefaults';
 import { SoundCue } from '../utils/soundEffects';
+import { WicketConfirmPayload, WicketTypeModal } from './WicketTypeModal';
 
 interface CricketScoringPanelProps {
   match: CricketMatchState | null;
@@ -33,17 +35,6 @@ interface CricketScoringPanelProps {
   onUpdateMatch: (updater: (prev: CricketMatchState) => CricketMatchState) => void;
   onFinishMatch: (winnerTeamId: string | undefined, resultText: string) => void;
   onGoToTeams: () => void;
-  onBallRecorded?: (meta: {
-    ballCode: string;
-    inningsNumber: 1 | 2;
-    label: string;
-    batterName: string;
-    bowlerName: string;
-    isNoBall: boolean;
-  }) => void;
-  onBallUndone?: () => void;
-  onOpenLbwDetection?: () => void;
-  ballClipsCount?: number;
   onTriggerBanner: (
     text: string,
     subtext: string,
@@ -51,18 +42,6 @@ interface CricketScoringPanelProps {
     variant?: 'scorecard-swipe' | 'top'
   ) => void;
   onTriggerSfx: (cue: SoundCue) => void;
-}
-
-function formatBallNotation(prevLegalBalls: number, isLegalBall: boolean, label: string): string {
-  if (isLegalBall) {
-    const after = prevLegalBalls + 1;
-    const over = Math.floor((after - 1) / 6);
-    const ball = ((after - 1) % 6) + 1;
-    return `${over}.${ball}`;
-  }
-  const over = Math.floor(prevLegalBalls / 6);
-  const ball = (prevLegalBalls % 6) + 1;
-  return `${over}.${ball} ${label}`;
 }
 
 export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
@@ -74,15 +53,12 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   onUpdateMatch,
   onFinishMatch,
   onGoToTeams,
-  onBallRecorded,
-  onBallUndone,
-  onOpenLbwDetection,
-  ballClipsCount = 0,
   onTriggerBanner,
   onTriggerSfx
 }) => {
   const [manualWinnerId, setManualWinnerId] = useState<'AUTO' | string>('AUTO');
   const [noBallRunTarget, setNoBallRunTarget] = useState<'batter' | 'extra'>('batter');
+  const [showWicketModal, setShowWicketModal] = useState(false);
 
   if (!match || !teamA || !teamB) {
     return (
@@ -120,6 +96,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     isLegalBall: boolean;
     isWicket?: boolean;
     extraType?: 'wide' | 'noball' | 'bye';
+    outPlayerId?: string;
+    wicketType?: WicketType;
+    wicketTypeLabel?: string;
+    dismissalText?: string;
+    creditedBowlerWicket?: boolean;
   }) => {
     if (isInningsLocked) return;
     const isWicket = Boolean(opts.isWicket);
@@ -127,19 +108,12 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     const wasSix = opts.runsToBatter === 6;
 
     const strikerPlayer = batTeam.players.find((p) => p.id === match.innings.strikerId);
-    const bowlerPlayer = bowlTeam.players.find((p) => p.id === match.innings.bowlerId);
+    const outTargetId = isWicket ? opts.outPlayerId || match.innings.strikerId : '';
+    const outPlayer = isWicket
+      ? batTeam.players.find((p) => p.id === outTargetId) || strikerPlayer
+      : undefined;
     const prevBatterRuns = match.innings.batterStats[match.innings.strikerId]?.runs ?? 0;
     const nextBatterRuns = prevBatterRuns + opts.runsToBatter;
-
-    const ballCode = formatBallNotation(match.innings.legalBalls, opts.isLegalBall, opts.label);
-    onBallRecorded?.({
-      ballCode,
-      inningsNumber: match.inningsNumber,
-      label: opts.label,
-      batterName: strikerPlayer?.name || 'Batter',
-      bowlerName: bowlerPlayer?.name || 'Bowler',
-      isNoBall: opts.extraType === 'noball'
-    });
 
     const nextTeamRuns = match.innings.runs + opts.runsToTeam;
     const nextTeamWickets = Math.min(
@@ -183,20 +157,25 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       };
 
       const isBatterBallFaced = opts.isLegalBall || opts.extraType === 'noball';
+      const resolvedOutId = isWicket ? opts.outPlayerId || strikerId : '';
+      const bowlerGetsWicket = isWicket && opts.creditedBowlerWicket !== false;
+
       const nextBatter = {
         ...curBatter,
         runs: curBatter.runs + opts.runsToBatter,
         balls: curBatter.balls + (isBatterBallFaced ? 1 : 0),
         fours: curBatter.fours + (wasFour ? 1 : 0),
         sixes: curBatter.sixes + (wasSix ? 1 : 0),
-        isOut: isWicket ? true : curBatter.isOut
+        isOut: resolvedOutId === strikerId ? true : curBatter.isOut,
+        dismissalText:
+          resolvedOutId === strikerId ? opts.dismissalText || curBatter.dismissalText : curBatter.dismissalText
       };
 
       const nextBowler = {
         ...curBowler,
         balls: curBowler.balls + (opts.isLegalBall ? 1 : 0),
         runs: curBowler.runs + opts.runsToBowler,
-        wickets: curBowler.wickets + (isWicket ? 1 : 0)
+        wickets: curBowler.wickets + (bowlerGetsWicket ? 1 : 0)
       };
 
       const nextLegalBalls = inn.legalBalls + (opts.isLegalBall ? 1 : 0);
@@ -222,16 +201,41 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
       }
 
-      // If wicket, try auto-picking next available batter who hasn't batted/isn't out
+      const updatedBatters = {
+        ...inn.batterStats,
+        [strikerId]: nextBatter
+      };
+      if (isWicket && resolvedOutId && resolvedOutId !== strikerId) {
+        const prevOutStat = updatedBatters[resolvedOutId] || {
+          playerId: resolvedOutId,
+          runs: 0,
+          balls: 0,
+          fours: 0,
+          sixes: 0,
+          isOut: false
+        };
+        updatedBatters[resolvedOutId] = {
+          ...prevOutStat,
+          isOut: true,
+          dismissalText: opts.dismissalText || prevOutStat.dismissalText
+        };
+      }
+
+      // If wicket, replace whichever crease slot holds the dismissed batter
       if (isWicket) {
         const nextBat = activeBatPlayers.find(
           (p) =>
             p.id !== strikerId &&
             p.id !== nonStrikerId &&
-            !inn.batterStats[p.id]?.isOut
+            p.id !== resolvedOutId &&
+            !updatedBatters[p.id]?.isOut
         );
         if (nextBat) {
-          nextStriker = nextBat.id;
+          if (resolvedOutId === nextNonStriker) {
+            nextNonStriker = nextBat.id;
+          } else {
+            nextStriker = nextBat.id;
+          }
         }
       }
 
@@ -258,7 +262,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         wasSix,
         extraWides: addedWides,
         extraNoBalls: addedNoBalls,
-        extraByes: addedByes
+        extraByes: addedByes,
+        outPlayerId: isWicket ? resolvedOutId : undefined,
+        wicketType: opts.wicketType,
+        dismissalText: opts.dismissalText,
+        creditedBowlerWicket: isWicket ? bowlerGetsWicket : undefined
       };
 
       return {
@@ -280,10 +288,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           strikerId: nextStriker,
           nonStrikerId: nextNonStriker,
           recentBalls: [...inn.recentBalls.slice(-17), opts.label],
-          batterStats: {
-            ...inn.batterStats,
-            [strikerId]: nextBatter
-          },
+          batterStats: updatedBatters,
           bowlerStats: {
             ...inn.bowlerStats,
             [bowlerId]: nextBowler
@@ -308,12 +313,11 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
         'scorecard-swipe'
       );
     } else if (isWicket) {
-      onTriggerBanner(
-        'WICKET!',
-        `${strikerPlayer?.name || 'Batter'} is OUT!`,
-        '#dc2626',
-        'scorecard-swipe'
-      );
+      const outName = outPlayer?.name || 'Batter';
+      const detail = opts.wicketTypeLabel
+        ? `${outName} • ${opts.wicketTypeLabel}${opts.dismissalText ? ` (${opts.dismissalText})` : ''}`
+        : `${outName} is OUT!`;
+      onTriggerBanner('WICKET!', detail, '#dc2626', 'scorecard-swipe');
     } else if (wasSix) {
       onTriggerBanner(
         'MAXIMUM SIX!',
@@ -347,6 +351,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       const bowlStat = inn.bowlerStats[last.bowlerId];
 
       const nextBatterStats = { ...inn.batterStats };
+      const undoneOutId = last.isWicket ? last.outPlayerId || last.strikerId : '';
       if (bStat) {
         const wasNoBall =
           (last.extraNoBalls ?? 0) > 0 || last.label.toUpperCase().startsWith('NB');
@@ -357,17 +362,26 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           balls: Math.max(0, bStat.balls - (wasBatterBallFaced ? 1 : 0)),
           fours: Math.max(0, bStat.fours - (last.wasFour ? 1 : 0)),
           sixes: Math.max(0, bStat.sixes - (last.wasSix ? 1 : 0)),
-          isOut: last.isWicket ? false : bStat.isOut
+          isOut: undoneOutId === last.strikerId ? false : bStat.isOut,
+          dismissalText: undoneOutId === last.strikerId ? undefined : bStat.dismissalText
+        };
+      }
+      if (undoneOutId && undoneOutId !== last.strikerId && nextBatterStats[undoneOutId]) {
+        nextBatterStats[undoneOutId] = {
+          ...nextBatterStats[undoneOutId],
+          isOut: false,
+          dismissalText: undefined
         };
       }
 
       const nextBowlerStats = { ...inn.bowlerStats };
       if (bowlStat) {
+        const undoBowlerWicket = last.isWicket && last.creditedBowlerWicket !== false;
         nextBowlerStats[last.bowlerId] = {
           ...bowlStat,
           balls: Math.max(0, bowlStat.balls - (last.isLegalBall ? 1 : 0)),
           runs: Math.max(0, bowlStat.runs - last.runsToBowler),
-          wickets: Math.max(0, bowlStat.wickets - (last.isWicket ? 1 : 0))
+          wickets: Math.max(0, bowlStat.wickets - (undoBowlerWicket ? 1 : 0))
         };
       }
 
@@ -417,7 +431,6 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       };
     });
     setOverlay((p) => (p.activeBanner ? { ...p, activeBanner: null } : p));
-    onBallUndone?.();
   };
 
   const startSecondInnings = () => {
@@ -751,25 +764,13 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       <div className="card">
         <div className="card-header">
           <span>Ball-by-Ball Scoring</span>
-          <div className="header-actions">
-            {onOpenLbwDetection && (
-              <button
-                type="button"
-                className="btn btn-primary btn-xs"
-                onClick={onOpenLbwDetection}
-                title="Open DRS LBW Ball Tracking Detection"
-              >
-                <Target size={12} /> LBW Detection{ballClipsCount > 0 ? ` (${ballClipsCount})` : ''}
-              </button>
-            )}
-            <button
-              className="btn btn-ghost btn-xs"
-              disabled={match.innings.history.length === 0}
-              onClick={undoLastBall}
-            >
-              <Undo2 size={12} /> Undo Ball
-            </button>
-          </div>
+          <button
+            className="btn btn-ghost btn-xs"
+            disabled={match.innings.history.length === 0}
+            onClick={undoLastBall}
+          >
+            <Undo2 size={12} /> Undo Ball
+          </button>
         </div>
 
         <div className="ball-grid">
@@ -862,16 +863,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           <button
             className="btn btn-danger btn-sm"
             disabled={isInningsLocked}
-            onClick={() =>
-              recordBall({
-                label: 'W',
-                runsToTeam: 0,
-                runsToBatter: 0,
-                runsToBowler: 0,
-                isLegalBall: true,
-                isWicket: true
-              })
-            }
+            onClick={() => setShowWicketModal(true)}
           >
             WICKET!
           </button>
@@ -1155,6 +1147,41 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
           </button>
         )}
       </div>
+
+      <WicketTypeModal
+        isOpen={showWicketModal}
+        onClose={() => setShowWicketModal(false)}
+        strikerId={match.innings.strikerId}
+        nonStrikerId={match.innings.nonStrikerId}
+        activeBatPlayers={activeBatPlayers}
+        activeBowlPlayers={activeBowlPlayers}
+        bowlerName={
+          bowlTeam.players.find((p) => p.id === match.innings.bowlerId)?.name || 'Bowler'
+        }
+        onConfirm={(payload: WicketConfirmPayload) => {
+          const bowlerName =
+            bowlTeam.players.find((p) => p.id === match.innings.bowlerId)?.name || 'Bowler';
+          const info = formatWicketDismissal({
+            wicketType: payload.wicketType,
+            bowlerName,
+            fielderName: payload.fielderName
+          });
+          recordBall({
+            label: 'W',
+            runsToTeam: payload.completedRuns,
+            runsToBatter: payload.completedRuns,
+            runsToBowler: info.bowlerGetsWicket ? payload.completedRuns : 0,
+            isLegalBall: true,
+            isWicket: true,
+            outPlayerId: payload.outPlayerId,
+            wicketType: payload.wicketType,
+            wicketTypeLabel: info.typeLabel,
+            dismissalText: info.dismissalText,
+            creditedBowlerWicket: info.bowlerGetsWicket
+          });
+          setShowWicketModal(false);
+        }}
+      />
     </div>
   );
 };

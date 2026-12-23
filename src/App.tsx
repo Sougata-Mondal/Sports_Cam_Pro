@@ -17,7 +17,6 @@ import {
   Sliders,
   Smartphone,
   Square,
-  Target,
   Trophy,
   Video
 } from 'lucide-react';
@@ -25,6 +24,7 @@ import {
   createDefaultVisualConfig,
   createMatchFromTeams,
   evaluateSecondInningsResult,
+  formatWicketDismissal,
   getPlayingPlayersForTeam,
   isFirstInningsFinished
 } from './presets/cricketDefaults';
@@ -48,7 +48,7 @@ import { MyTournamentsSection } from './components/MyTournamentsSection';
 import { LoginPage } from './components/LoginPage';
 import { RemoteScorerPage } from './components/RemoteScorerPage';
 import { ViewerPage } from './components/ViewerPage';
-import { LbwDetectionModal } from './components/LbwDetectionModal';
+import { WicketConfirmPayload, WicketTypeModal } from './components/WicketTypeModal';
 import { SyncedStudioPayload, useStudioSync } from './hooks/useStudioSync';
 import { usePwaInstall } from './hooks/usePwaInstall';
 
@@ -257,7 +257,7 @@ const CricketBroadcastStudio: React.FC<{
   const [activeTab, setActiveTab] = useState<StudioTab>('tournament');
   const [activeView, setActiveView] = useState<AppView>('studio');
   const [showHotkeys, setShowHotkeys] = useState(false);
-  const [showLbwModal, setShowLbwModal] = useState(false);
+  const [showWicketModal, setShowWicketModal] = useState(false);
   const [isWideStage, setIsWideStage] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [dbMode, setDbMode] = useState<'postgres' | 'local-file' | 'offline'>('offline');
@@ -472,7 +472,6 @@ const CricketBroadcastStudio: React.FC<{
     isRecording,
     recordingSeconds,
     clips,
-    ballClips,
     scoreboardBoundsRef,
     startCamera,
     startScreenShare,
@@ -481,8 +480,6 @@ const CricketBroadcastStudio: React.FC<{
     startRecording,
     stopRecording,
     deleteClip,
-    captureVirtualBallClip,
-    removeLastVirtualBallClip,
     getOutputStream,
     triggerSfx
   } = useCameraRecorder(
@@ -608,25 +605,16 @@ const CricketBroadcastStudio: React.FC<{
       ) {
         return;
       }
+      if (isWicket) {
+        setShowWicketModal(true);
+        return;
+      }
       const nextTeamRuns = match.innings.runs + runs;
       const nextTeamWickets = Math.min(
         match.maxWickets || 10,
         match.innings.wickets + (isWicket ? 1 : 0)
       );
       const nextTeamLegalBalls = match.innings.legalBalls + 1;
-      const strikerPlayer = batTeam.players.find((p) => p.id === match.innings.strikerId);
-      const bowlerPlayer = bowlTeam.players.find((p) => p.id === match.innings.bowlerId);
-      const overIdx = Math.floor((nextTeamLegalBalls - 1) / 6);
-      const ballInOver = ((nextTeamLegalBalls - 1) % 6) + 1;
-      captureVirtualBallClip({
-        ballCode: `${overIdx}.${ballInOver}`,
-        inningsNumber: match.inningsNumber,
-        label: isWicket ? 'W' : String(runs),
-        batterName: strikerPlayer?.name || 'Batter',
-        bowlerName: bowlerPlayer?.name || 'Bowler',
-        isNoBall: false
-      });
-
       const autoResult = evaluateSecondInningsResult({
         inningsNumber: match.inningsNumber,
         targetRuns: match.targetRuns,
@@ -755,7 +743,7 @@ const CricketBroadcastStudio: React.FC<{
         triggerBanner('FOUR RUNS!', 'Crisp boundary!', '#0284c7', 'scorecard-swipe');
       }
     },
-    [match, batTeam, bowlTeam, triggerBanner, captureVirtualBallClip]
+    [match, batTeam, bowlTeam, triggerBanner]
   );
 
   // Keyboard shortcuts
@@ -944,7 +932,6 @@ const CricketBroadcastStudio: React.FC<{
     setOverlay((prev) => ({
       ...prev,
       hudMode: 'auto',
-      activeLbw: null,
       breakHeading: 'MATCH RESULT',
       breakSubheading: stageAndTeams
     }));
@@ -1162,21 +1149,6 @@ const CricketBroadcastStudio: React.FC<{
                   <button className="btn btn-primary btn-xs" onClick={() => quickBall(4)}>4</button>
                   <button className="btn btn-primary btn-xs" onClick={() => quickBall(6)}>6</button>
                   <button className="btn btn-danger btn-xs" onClick={() => quickBall(0, true)}>OUT</button>
-                  <button
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => setShowLbwModal(true)}
-                    title="Open DRS LBW Detection"
-                  >
-                    <Target size={12} /> LBW
-                  </button>
-                  {overlay.activeLbw && (
-                    <button
-                      className="btn btn-danger btn-xs"
-                      onClick={() => setOverlay((p) => ({ ...p, activeLbw: null }))}
-                    >
-                      Hide LBW
-                    </button>
-                  )}
                 </div>
               </>
             ) : (
@@ -1319,10 +1291,6 @@ const CricketBroadcastStudio: React.FC<{
                 onUpdateMatch={updateActiveMatch}
                 onFinishMatch={handleFinishMatch}
                 onGoToTeams={() => setActiveTab('tournament')}
-                onBallRecorded={captureVirtualBallClip}
-                onBallUndone={removeLastVirtualBallClip}
-                onOpenLbwDetection={() => setShowLbwModal(true)}
-                ballClipsCount={ballClips.length}
                 onTriggerBanner={triggerBanner}
                 onTriggerSfx={triggerSfx}
               />
@@ -1397,20 +1365,189 @@ const CricketBroadcastStudio: React.FC<{
         />
       )}
 
-      <LbwDetectionModal
-        isOpen={showLbwModal}
-        onClose={() => setShowLbwModal(false)}
-        ballClips={ballClips}
-        activeLbw={overlay.activeLbw}
-        defaultBatterName={
-          batTeam?.players.find((p) => p.id === match?.innings.strikerId)?.name || 'Batter'
-        }
-        defaultBowlerName={
-          bowlTeam?.players.find((p) => p.id === match?.innings.bowlerId)?.name || 'Bowler'
-        }
-        onShowOnScreen={(lbw) => setOverlay((p) => ({ ...p, activeLbw: lbw }))}
-        onClearFromScreen={() => setOverlay((p) => ({ ...p, activeLbw: null }))}
-      />
+      {match && batTeam && bowlTeam && (
+        <WicketTypeModal
+          isOpen={showWicketModal}
+          onClose={() => setShowWicketModal(false)}
+          strikerId={match.innings.strikerId}
+          nonStrikerId={match.innings.nonStrikerId}
+          activeBatPlayers={getPlayingPlayersForTeam(match, batTeam)}
+          activeBowlPlayers={getPlayingPlayersForTeam(match, bowlTeam)}
+          bowlerName={
+            bowlTeam.players.find((p) => p.id === match.innings.bowlerId)?.name || 'Bowler'
+          }
+          onConfirm={(payload: WicketConfirmPayload) => {
+            const runs = payload.completedRuns;
+            const activeBatPlayers = getPlayingPlayersForTeam(match, batTeam);
+            const bowlerPlayer = bowlTeam.players.find((p) => p.id === match.innings.bowlerId);
+            const outPlayer = batTeam.players.find((p) => p.id === payload.outPlayerId);
+            const info = formatWicketDismissal({
+              wicketType: payload.wicketType,
+              bowlerName: bowlerPlayer?.name || 'Bowler',
+              fielderName: payload.fielderName
+            });
+
+            const nextTeamRuns = match.innings.runs + runs;
+            const nextTeamWickets = Math.min(match.maxWickets || 10, match.innings.wickets + 1);
+            const nextTeamLegalBalls = match.innings.legalBalls + 1;
+
+            const autoResult = evaluateSecondInningsResult({
+              inningsNumber: match.inningsNumber,
+              targetRuns: match.targetRuns,
+              maxOvers: match.maxOvers,
+              maxWickets: match.maxWickets || 10,
+              runs: nextTeamRuns,
+              wickets: nextTeamWickets,
+              legalBalls: nextTeamLegalBalls,
+              batTeam,
+              bowlTeam,
+              superOverCount: match.superOverCount
+            });
+
+            setMatch((prev) => {
+              if (!prev) return null;
+              const inn = prev.innings;
+              const strikerId = inn.strikerId;
+              const nonStrikerId = inn.nonStrikerId;
+              const bowlerId = inn.bowlerId;
+              const resolvedOutId = payload.outPlayerId || strikerId;
+
+              const curBatter = inn.batterStats[strikerId] || {
+                playerId: strikerId,
+                runs: 0,
+                balls: 0,
+                fours: 0,
+                sixes: 0,
+                isOut: false
+              };
+              const curBowler = inn.bowlerStats[bowlerId] || {
+                playerId: bowlerId,
+                balls: 0,
+                runs: 0,
+                wickets: 0,
+                maidens: 0
+              };
+
+              const nextLegalBalls = inn.legalBalls + 1;
+              const overCompleted = nextLegalBalls > 0 && nextLegalBalls % 6 === 0;
+              let nextStriker = strikerId;
+              let nextNonStriker = nonStrikerId;
+              if (runs % 2 === 1) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+              if (overCompleted) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+
+              const updatedBatters = {
+                ...inn.batterStats,
+                [strikerId]: {
+                  ...curBatter,
+                  runs: curBatter.runs + runs,
+                  balls: curBatter.balls + 1,
+                  isOut: resolvedOutId === strikerId ? true : curBatter.isOut,
+                  dismissalText:
+                    resolvedOutId === strikerId ? info.dismissalText : curBatter.dismissalText
+                }
+              };
+              if (resolvedOutId !== strikerId) {
+                const prevOut = updatedBatters[resolvedOutId] || {
+                  playerId: resolvedOutId,
+                  runs: 0,
+                  balls: 0,
+                  fours: 0,
+                  sixes: 0,
+                  isOut: false
+                };
+                updatedBatters[resolvedOutId] = {
+                  ...prevOut,
+                  isOut: true,
+                  dismissalText: info.dismissalText
+                };
+              }
+
+              const nextBat = activeBatPlayers.find(
+                (p) =>
+                  p.id !== strikerId &&
+                  p.id !== nonStrikerId &&
+                  p.id !== resolvedOutId &&
+                  !updatedBatters[p.id]?.isOut
+              );
+              if (nextBat) {
+                if (resolvedOutId === nextNonStriker) nextNonStriker = nextBat.id;
+                else nextStriker = nextBat.id;
+              }
+
+              return {
+                ...prev,
+                phase: 'live',
+                matchStatusText: autoResult ? autoResult.resultText.toUpperCase() : prev.matchStatusText,
+                resultWinnerId: autoResult ? autoResult.winnerTeamId : prev.resultWinnerId,
+                resultMessage: autoResult ? autoResult.resultText : prev.resultMessage,
+                innings: {
+                  ...inn,
+                  runs: inn.runs + runs,
+                  wickets: Math.min(prev.maxWickets || 10, inn.wickets + 1),
+                  legalBalls: nextLegalBalls,
+                  strikerId: nextStriker,
+                  nonStrikerId: nextNonStriker,
+                  recentBalls: [...inn.recentBalls.slice(-17), 'W'],
+                  batterStats: updatedBatters,
+                  bowlerStats: {
+                    ...inn.bowlerStats,
+                    [bowlerId]: {
+                      ...curBowler,
+                      balls: curBowler.balls + 1,
+                      runs: curBowler.runs + (info.bowlerGetsWicket ? runs : 0),
+                      wickets: curBowler.wickets + (info.bowlerGetsWicket ? 1 : 0)
+                    }
+                  },
+                  history: [
+                    ...inn.history,
+                    {
+                      label: 'W',
+                      runsToTeam: runs,
+                      runsToBatter: runs,
+                      runsToBowler: info.bowlerGetsWicket ? runs : 0,
+                      isLegalBall: true,
+                      isWicket: true,
+                      strikerId,
+                      nonStrikerId,
+                      bowlerId,
+                      wasFour: false,
+                      wasSix: false,
+                      outPlayerId: resolvedOutId,
+                      wicketType: payload.wicketType,
+                      dismissalText: info.dismissalText,
+                      creditedBowlerWicket: info.bowlerGetsWicket
+                    }
+                  ]
+                }
+              };
+            });
+
+            if (autoResult && !match.resultMessage) {
+              const isTie = !autoResult.winnerTeamId;
+              const stageResult = [
+                match.matchStage,
+                isTie ? 'Scores level — Super Over option ready' : autoResult.resultText
+              ]
+                .filter(Boolean)
+                .join('  •  ');
+              triggerBanner(
+                isTie ? 'MATCH TIED!' : 'MATCH RESULT',
+                stageResult,
+                isTie ? '#f59e0b' : '#16a34a',
+                'scorecard-swipe'
+              );
+            } else {
+              triggerBanner(
+                'WICKET!',
+                `${outPlayer?.name || 'Batter'} • ${info.typeLabel} (${info.dismissalText})`,
+                '#dc2626',
+                'scorecard-swipe'
+              );
+            }
+            setShowWicketModal(false);
+          }}
+        />
+      )}
     </div>
   );
 };

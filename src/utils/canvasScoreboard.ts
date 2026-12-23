@@ -1,7 +1,6 @@
 import {
   CricketMatchState,
   CricketTeam,
-  LbwReviewOverlay,
   OverlayConfig,
   ScoreboardTheme,
   ScoreboardVisualConfig
@@ -10,12 +9,6 @@ import {
   getPlayingPlayersForTeam,
   isFirstInningsFinished
 } from '../presets/cricketDefaults';
-import {
-  BALL_RADIUS_CM,
-  formatZoneLabel,
-  STUMP_HALF_WIDTH_CM,
-  STUMP_HEIGHT_CM
-} from './lbwEngine';
 
 interface ThemePalette {
   bg: string;
@@ -182,7 +175,7 @@ function formatBatterLine(match: CricketMatchState, team: CricketTeam, playerId:
   const st = match.innings.batterStats[playerId];
   const r = st?.runs ?? 0;
   const b = st?.balls ?? 0;
-  return `${isStriker ? '▶ ' : ''}${player.name}  ${r}${isStriker ? '*' : ''} (${b})`;
+  return `${isStriker ? 'â–¶ ' : ''}${player.name}  ${r}${isStriker ? '*' : ''} (${b})`;
 }
 
 function formatBowlerLine(match: CricketMatchState, team: CricketTeam, playerId: string): string {
@@ -293,7 +286,7 @@ export function drawCricketDemoPitch(
   ctx.font = '600 12px Inter, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('DEMO CRICKET GROUND • ENABLE CAMERA IN CAMERA TAB', w * 0.025 + 10, h * 0.04 + 14);
+  ctx.fillText('DEMO CRICKET GROUND â€¢ ENABLE CAMERA IN CAMERA TAB', w * 0.025 + 10, h * 0.04 + 14);
 }
 
 function renderSquadCardOverlay(
@@ -336,11 +329,11 @@ function renderSquadCardOverlay(
     ctx.font = `800 ${Math.round(24 * unit)}px Oswald, Inter, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${team.name.toUpperCase()} — PLAYING SQUAD`, x + 82 * unit, y + 30 * unit);
+    ctx.fillText(`${team.name.toUpperCase()} â€” PLAYING SQUAD`, x + 82 * unit, y + 30 * unit);
 
     ctx.font = `600 ${Math.round(13 * unit)}px Inter, sans-serif`;
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.fillText(`${match.tournamentName} • ${match.matchStage}`, x + 82 * unit, y + 54 * unit);
+    ctx.fillText(`${match.tournamentName} â€¢ ${match.matchStage}`, x + 82 * unit, y + 54 * unit);
 
     const players = getPlayingPlayersForTeam(match, team).slice(0, 14);
     const colW = (cardW - 56 * unit) / 2;
@@ -386,7 +379,7 @@ function renderSquadCardOverlay(
     );
     ctx.font = `600 ${Math.round(13 * unit)}px Inter, sans-serif`;
     ctx.fillText(
-      `${match.tournamentName} • vs ${bowlTeam.name} ${match.firstInningsSummary ? `• 1st Inn: ${match.firstInningsSummary}` : ''}`,
+      `${match.tournamentName} â€¢ vs ${bowlTeam.name} ${match.firstInningsSummary ? `â€¢ 1st Inn: ${match.firstInningsSummary}` : ''}`,
       x + 78 * unit,
       y + 49 * unit
     );
@@ -415,7 +408,13 @@ function renderSquadCardOverlay(
       ctx.fillStyle = palette.text;
       ctx.font = `600 ${Math.round(14 * unit)}px Inter, sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`${p.name}${st.isOut ? '' : '*'}`, x + 36 * unit, ry + 19 * unit);
+      const disText = st.isOut && st.dismissalText ? ` (${st.dismissalText})` : '';
+      ctx.fillText(
+        `${p.name}${st.isOut ? '' : '*'}${disText}`,
+        x + 36 * unit,
+        ry + 19 * unit,
+        halfW - 108 * unit
+      );
 
       ctx.textAlign = 'right';
       ctx.font = `700 ${Math.round(14 * unit)}px "JetBrains Mono", monospace`;
@@ -498,9 +497,9 @@ export function renderCricketOverlay(
   if (match && match.tournamentName.trim()) {
     ctx.save();
     const superSuffix = match.superOverCount
-      ? `  •  SUPER OVER${match.superOverCount > 1 ? ` ${match.superOverCount}` : ''}`
+      ? `  â€¢  SUPER OVER${match.superOverCount > 1 ? ` ${match.superOverCount}` : ''}`
       : '';
-    const stageSuffix = match.matchStage.trim() ? `  •  ${match.matchStage.toUpperCase()}` : '';
+    const stageSuffix = match.matchStage.trim() ? `  â€¢  ${match.matchStage.toUpperCase()}` : '';
     const label = `${match.tournamentName.toUpperCase()}${stageSuffix}${superSuffix}`;
     ctx.font = `700 ${Math.round(12 * unit)}px Inter, sans-serif`;
     const tw = Math.min(canvasW * 0.44, ctx.measureText(label).width + 26 * unit);
@@ -550,7 +549,7 @@ export function renderCricketOverlay(
       ctx.save();
       const text = overlay.liveBadgeText.trim() || 'LIVE';
       const viewerPart =
-        overlay.showViewerCount && isLive ? `  •  ${viewerCount} WATCHING` : '';
+        overlay.showViewerCount && isLive ? `  â€¢  ${viewerCount} WATCHING` : '';
       ctx.font = `800 ${Math.round(12 * unit)}px Inter, sans-serif`;
       const textW = ctx.measureText(text + viewerPart).width;
       const liveW = Math.round(32 * unit + textW);
@@ -618,8 +617,8 @@ export function renderCricketOverlay(
       const subHeading =
         overlay.breakSubheading?.trim() ||
         (tournamentMeta?.venue?.trim()
-          ? `${tournamentMeta.venue}  •  Match Break`
-          : 'Live Cricket Coverage  •  Next Match Coming Soon');
+          ? `${tournamentMeta.venue}  â€¢  Match Break`
+          : 'Live Cricket Coverage  â€¢  Next Match Coming Soon');
 
       ctx.fillStyle = '#ffffff';
       ctx.font = `800 ${Math.round((isCorner ? 20 : 28) * s)}px Oswald, Inter, sans-serif`;
@@ -702,7 +701,7 @@ export function renderCricketOverlay(
         match.venue
       ]
         .filter(Boolean)
-        .join('  •  ');
+        .join('  â€¢  ');
       ctx.fillStyle = palette.mutedText;
       ctx.font = `700 ${Math.round((isCorner ? 10 : 12) * s)}px Inter, sans-serif`;
       ctx.textAlign = 'center';
@@ -816,7 +815,7 @@ export function renderCricketOverlay(
         match.venue
       ]
         .filter(Boolean)
-        .join('  •  ');
+        .join('  â€¢  ');
       ctx.fillStyle = palette.mutedText;
       ctx.font = `700 ${Math.round((isCorner ? 10 : 12) * s)}px Inter, sans-serif`;
       ctx.textAlign = 'center';
@@ -825,7 +824,7 @@ export function renderCricketOverlay(
       ctx.fillStyle = '#ffffff';
       ctx.font = `800 ${Math.round((isCorner ? 16 : 21) * s)}px Oswald, Inter, sans-serif`;
       ctx.fillText(
-        `${match.superOverCount ? 'SUPER OVER  •  ' : ''}INNINGS BREAK`,
+        `${match.superOverCount ? 'SUPER OVER  â€¢  ' : ''}INNINGS BREAK`,
         cx,
         y + boxH * 0.5,
         centerMaxW
@@ -941,13 +940,13 @@ export function renderCricketOverlay(
         : palette.accent;
       ctx.font = `700 ${Math.round(13 * s)}px Inter, sans-serif`;
       const resultStagePrefix = match.matchStage.trim()
-        ? `${match.matchStage.toUpperCase()}  •  `
+        ? `${match.matchStage.toUpperCase()}  â€¢  `
         : '';
       const statusLine = match.resultMessage
         ? `${resultStagePrefix}${match.resultMessage.toUpperCase()}`
         : match.targetRuns > 0
         ? `NEED ${runsNeed} RUNS FROM ${ballsLeft} BALLS (TARGET ${match.targetRuns})`
-        : `${match.matchStatusText}  •  EXTRAS ${match.innings.extras.wides + match.innings.extras.noBalls + match.innings.extras.byes}`;
+        : `${match.matchStatusText}  â€¢  EXTRAS ${match.innings.extras.wides + match.innings.extras.noBalls + match.innings.extras.byes}`;
       const statusMaxW = Math.max(120 * s, startBallX - bowlX - 16 * s);
       ctx.fillText(statusLine, bowlX, y + 52 * s, statusMaxW);
 
@@ -1020,7 +1019,7 @@ export function renderCricketOverlay(
       ctx.font = `700 ${Math.round(14 * s)}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
       ctx.fillText(
-        `${formatOvers(match.innings.legalBalls)} (${match.maxOvers}) • CRR ${crr}`,
+        `${formatOvers(match.innings.legalBalls)} (${match.maxOvers}) â€¢ CRR ${crr}`,
         x + boxW - 16 * s,
         y + 30 * s
       );
@@ -1046,7 +1045,7 @@ export function renderCricketOverlay(
         : palette.mutedText;
       ctx.fillText(
         match.resultMessage
-          ? `${match.matchStage ? `${match.matchStage} • ` : ''}${match.resultMessage}`
+          ? `${match.matchStage ? `${match.matchStage} â€¢ ` : ''}${match.resultMessage}`
           : match.targetRuns > 0
           ? `Need ${runsNeed} off ${ballsLeft}b`
           : `vs ${bowlTeam.shortName}`,
@@ -1128,8 +1127,8 @@ export function renderCricketOverlay(
 
     const scoreSuffix =
       match && batTeam && bowlTeam
-        ? `   •   ${batTeam.name} ${match.innings.runs}/${match.innings.wickets} (${formatOvers(match.innings.legalBalls)} ov) vs ${bowlTeam.name}   •   `
-        : '   •   ';
+        ? `   â€¢   ${batTeam.name} ${match.innings.runs}/${match.innings.wickets} (${formatOvers(match.innings.legalBalls)} ov) vs ${bowlTeam.name}   â€¢   `
+        : '   â€¢   ';
     const text = `   ${overlay.tickerText.trim()}${scoreSuffix}`;
     ctx.font = `600 ${Math.round(13 * unit)}px Inter, sans-serif`;
     const textW = ctx.measureText(text).width;
@@ -1284,696 +1283,6 @@ export function renderCricketOverlay(
     }
   }
 
-  // 9. LBW / DRS Ball-Tracking Overlay
-  if (overlay.activeLbw) {
-    const cardW = Math.round(860 * unit);
-    const cardH = Math.round(376 * unit);
-    const cx = Math.round((canvasW - cardW) / 2);
-    const cy = Math.round(canvasH - cardH - (overlay.showTicker ? 135 : 102) * unit);
-    drawLbwHawkEyeCard(ctx, cx, cy, cardW, cardH, overlay.activeLbw, nowMs);
-  }
-
   return bounds;
 }
 
-/**
- * Draws the animated TV-broadcast 3D Hawk-Eye LBW Ball Tracking graphic inside the given rectangle.
- * Shared between the live broadcast canvas and the LBW Detection modal preview.
- */
-export function drawLbwHawkEyeCard(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  lbw: LbwReviewOverlay,
-  nowMs: number
-): void {
-  const s = w / 860;
-  const elapsed = Math.max(0, nowMs - lbw.startedAt);
-  const progress = Math.min(1, elapsed / 2100);
-
-  ctx.save();
-  // Outer Broadcast Frame with metallic bevel
-  drawRoundedRect(ctx, x, y, w, h, 14 * s);
-  const bg = ctx.createLinearGradient(x, y, x, y + h);
-  bg.addColorStop(0, 'rgba(5, 11, 28, 0.97)');
-  bg.addColorStop(1, 'rgba(2, 6, 16, 0.98)');
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(249, 115, 22, 0.9)';
-  ctx.lineWidth = 2.2 * s;
-  ctx.stroke();
-
-  // Header Bar
-  const hdrH = Math.round(42 * s);
-  ctx.save();
-  drawRoundedRect(ctx, x, y, w, h, 14 * s);
-  ctx.clip();
-  const hdrGrad = ctx.createLinearGradient(x, y, x + w, y);
-  hdrGrad.addColorStop(0, '#091533');
-  hdrGrad.addColorStop(0.5, '#132a5c');
-  hdrGrad.addColorStop(1, '#091533');
-  ctx.fillStyle = hdrGrad;
-  ctx.fillRect(x, y, w, hdrH);
-  ctx.fillStyle = '#f97316';
-  ctx.fillRect(x, y + hdrH - 2 * s, w, 2.2 * s);
-  ctx.restore();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `800 ${Math.round(16 * s)}px Oswald, Inter, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`BALL TRACKING  •  BALL ${lbw.ballCode}`, x + 16 * s, y + hdrH / 2);
-
-  ctx.fillStyle = '#fdba74';
-  ctx.font = `700 ${Math.round(12 * s)}px Inter, sans-serif`;
-  ctx.textAlign = 'right';
-  ctx.fillText(
-    `${lbw.bowlerName.toUpperCase()} TO ${lbw.batterName.toUpperCase()} (${lbw.handedness})`,
-    x + w - 16 * s,
-    y + hdrH / 2,
-    w * 0.56
-  );
-
-  // Left: 3D Stadium & Pitch Viewport
-  const pitchPad = Math.round(13 * s);
-  const pitchX = x + pitchPad;
-  const pitchY = y + hdrH + pitchPad;
-  const pitchW = Math.round(w * 0.57);
-  const pitchH = h - hdrH - pitchPad * 2;
-
-  ctx.save();
-  drawRoundedRect(ctx, pitchX, pitchY, pitchW, pitchH, 10 * s);
-  ctx.clip();
-
-  // 1. Night Stadium Backdrop + Floodlight Halo
-  const skyGrad = ctx.createLinearGradient(0, pitchY, 0, pitchY + pitchH);
-  skyGrad.addColorStop(0, '#040a18');
-  skyGrad.addColorStop(0.24, '#0c1c36');
-  skyGrad.addColorStop(0.26, '#0a2617');
-  skyGrad.addColorStop(1, '#103b22');
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(pitchX, pitchY, pitchW, pitchH);
-
-  // Subtle floodlights at far horizon corners
-  const horizonY = pitchY + pitchH * 0.24;
-  [pitchX + pitchW * 0.16, pitchX + pitchW * 0.84].forEach((fx) => {
-    const halo = ctx.createRadialGradient(fx, pitchY + 18 * s, 2 * s, fx, pitchY + 18 * s, 72 * s);
-    halo.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
-    halo.addColorStop(0.35, 'rgba(56, 189, 248, 0.14)');
-    halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(fx - 72 * s, pitchY, 144 * s, 96 * s);
-  });
-
-  // Horizon spectator stand silhouette
-  ctx.fillStyle = 'rgba(2, 6, 16, 0.72)';
-  ctx.fillRect(pitchX, horizonY - 12 * s, pitchW, 13 * s);
-
-  const cx = pitchX + pitchW / 2;
-  const farY = horizonY + 2 * s;
-  const nearY = pitchY + pitchH;
-  const farHalfW = 42 * s;
-  const nearHalfW = 165 * s;
-
-  // Mowed turf perspective stripes left & right of pitch
-  for (let i = 0; i < 6; i++) {
-    const y0 = farY + ((nearY - farY) * i) / 6;
-    const y1 = farY + ((nearY - farY) * (i + 1)) / 6;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(22, 101, 52, 0.34)' : 'rgba(6, 78, 59, 0.22)';
-    ctx.fillRect(pitchX, y0, pitchW, y1 - y0);
-  }
-
-  // 2. Realistic Textured Cricket Pitch Strip
-  ctx.beginPath();
-  ctx.moveTo(cx - farHalfW, farY);
-  ctx.lineTo(cx + farHalfW, farY);
-  ctx.lineTo(cx + nearHalfW, nearY);
-  ctx.lineTo(cx - nearHalfW, nearY);
-  ctx.closePath();
-  const pitchGrad = ctx.createLinearGradient(0, farY, 0, nearY);
-  pitchGrad.addColorStop(0, '#5e4d37');
-  pitchGrad.addColorStop(0.45, '#8c7454');
-  pitchGrad.addColorStop(1, '#b59a72');
-  ctx.fillStyle = pitchGrad;
-  ctx.fill();
-
-  // Subtle worn pitch wear patches near good length
-  const wearGrad = ctx.createRadialGradient(cx, farY + (nearY - farY) * 0.45, 4 * s, cx, farY + (nearY - farY) * 0.45, 48 * s);
-  wearGrad.addColorStop(0, 'rgba(68, 52, 34, 0.35)');
-  wearGrad.addColorStop(1, 'rgba(68, 52, 34, 0)');
-  ctx.fillStyle = wearGrad;
-  ctx.fill();
-
-  // Helper: map 3D cricket coordinates (offsetCm, distFromStumpsM, heightCm) -> screen 2D point
-  const mapPoint = (offsetCm: number, distM: number, heightCm: number) => {
-    const zNorm = Math.max(0, Math.min(1, distM / 11.2));
-    const groundBaseY = nearY - 40 * s;
-    const groundY = groundBaseY - zNorm * (groundBaseY - farY);
-    const scaleAtZ = 1 - zNorm * 0.72;
-    const pxPerCm = (4.35 * s) * scaleAtZ;
-    const sx = cx + offsetCm * pxPerCm;
-    const sy = groundY - heightCm * (1.26 * s * scaleAtZ);
-    return { sx, sy, groundY, scale: scaleAtZ };
-  };
-
-  // White Pitch Crease Markings (Popping, Bowling, Return Creases)
-  const drawCreaseLine = (distM: number, halfWidthCm: number, alpha = 0.78) => {
-    const l = mapPoint(-halfWidthCm, distM, 0);
-    const r = mapPoint(halfWidthCm, distM, 0);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
-    ctx.lineWidth = Math.max(1, 2 * l.scale * s);
-    ctx.beginPath();
-    ctx.moveTo(l.sx, l.groundY);
-    ctx.lineTo(r.sx, r.groundY);
-    ctx.stroke();
-  };
-  drawCreaseLine(0, 132, 0.65); // Bowling crease
-  drawCreaseLine(1.22, 180, 0.85); // Popping crease
-  drawCreaseLine(10.0, 132, 0.45); // Far bowling crease
-  // Return creases at batter's end
-  [-132, 132].forEach((rcCm) => {
-    const a = mapPoint(rcCm, 1.22, 0);
-    const b = mapPoint(rcCm, -0.6, 0);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-    ctx.lineWidth = 1.6 * s;
-    ctx.beginPath();
-    ctx.moveTo(a.sx, a.groundY);
-    ctx.lineTo(b.sx, b.groundY);
-    ctx.stroke();
-  });
-
-  // 3. Hawk-Eye Glowing Wicket-to-Wicket Tracking Carpet (Mat)
-  const farL = mapPoint(-STUMP_HALF_WIDTH_CM, 10.6, 0);
-  const farR = mapPoint(STUMP_HALF_WIDTH_CM, 10.6, 0);
-  const nearL = mapPoint(-STUMP_HALF_WIDTH_CM, 0, 0);
-  const nearR = mapPoint(STUMP_HALF_WIDTH_CM, 0, 0);
-
-  const matGrad = ctx.createLinearGradient(0, farY, 0, nearL.groundY);
-  matGrad.addColorStop(0, 'rgba(14, 165, 233, 0.14)');
-  matGrad.addColorStop(1, 'rgba(56, 189, 248, 0.34)');
-  ctx.beginPath();
-  ctx.moveTo(farL.sx, farL.groundY);
-  ctx.lineTo(farR.sx, farR.groundY);
-  ctx.lineTo(nearR.sx, nearR.groundY);
-  ctx.lineTo(nearL.sx, nearL.groundY);
-  ctx.closePath();
-  ctx.fillStyle = matGrad;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.78)';
-  ctx.lineWidth = 1.4 * s;
-  ctx.stroke();
-
-  // Middle stump guide line & meter ticks on the Hawk-Eye mat
-  const farMid = mapPoint(0, 10.6, 0);
-  const nearMid = mapPoint(0, 0, 0);
-  ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-  ctx.lineWidth = 1 * s;
-  ctx.beginPath();
-  ctx.moveTo(farMid.sx, farMid.groundY);
-  ctx.lineTo(nearMid.sx, nearMid.groundY);
-  ctx.stroke();
-
-  [2, 4, 6, 8].forEach((dm) => {
-    const ml = mapPoint(-STUMP_HALF_WIDTH_CM, dm, 0);
-    const mr = mapPoint(STUMP_HALF_WIDTH_CM, dm, 0);
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.28)';
-    ctx.lineWidth = 1 * s;
-    ctx.beginPath();
-    ctx.moveTo(ml.sx, ml.groundY);
-    ctx.lineTo(mr.sx, mr.groundY);
-    ctx.stroke();
-  });
-
-  // OFF / LEG corner tags
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
-  ctx.font = `700 ${Math.round(10 * s)}px Inter, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.fillText(lbw.handedness === 'RHB' ? 'OFF SIDE' : 'LEG SIDE', pitchX + 10 * s, nearY - 12 * s);
-  ctx.textAlign = 'right';
-  ctx.fillText(
-    lbw.handedness === 'RHB' ? 'LEG SIDE' : 'OFF SIDE',
-    pitchX + pitchW - 10 * s,
-    nearY - 12 * s
-  );
-
-  // Far-end mini stumps
-  ctx.strokeStyle = 'rgba(254, 243, 199, 0.55)';
-  ctx.lineWidth = 1.4 * s;
-  [-5, 0, 5].forEach((offCm) => {
-    const base = mapPoint(offCm, 10.6, 0);
-    const top = mapPoint(offCm, 10.6, STUMP_HEIGHT_CM);
-    ctx.beginPath();
-    ctx.moveTo(base.sx, base.sy);
-    ctx.lineTo(top.sx, top.sy);
-    ctx.stroke();
-  });
-
-  // Helper: Draw 3D Cylindrical Cricket Ball at mapped coordinate with ground shadow
-  const draw3DBall = (
-    offsetCm: number,
-    distM: number,
-    heightCm: number,
-    tint: 'red' | 'green' | 'amber',
-    alpha = 1
-  ) => {
-    const pt = mapPoint(offsetCm, distM, heightCm);
-    const ballR = Math.max(4.5 * s, BALL_RADIUS_CM * 4.35 * pt.scale * s);
-
-    // Ground drop shadow on pitch
-    ctx.save();
-    ctx.globalAlpha = 0.35 * alpha;
-    ctx.fillStyle = '#000000';
-    ctx.beginPath();
-    ctx.ellipse(pt.sx, pt.groundY, ballR * 1.15, ballR * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 3D Sphere gradient + seam highlight
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    const g = ctx.createRadialGradient(
-      pt.sx - ballR * 0.32,
-      pt.sy - ballR * 0.32,
-      ballR * 0.1,
-      pt.sx,
-      pt.sy,
-      ballR
-    );
-    if (tint === 'green') {
-      g.addColorStop(0, '#bbf7d0');
-      g.addColorStop(0.4, '#22c55e');
-      g.addColorStop(1, '#14532d');
-    } else if (tint === 'amber') {
-      g.addColorStop(0, '#fef08a');
-      g.addColorStop(0.4, '#f59e0b');
-      g.addColorStop(1, '#78350f');
-    } else {
-      g.addColorStop(0, '#fecaca');
-      g.addColorStop(0.35, '#ef4444');
-      g.addColorStop(1, '#7f1d1d');
-    }
-    ctx.shadowColor = tint === 'green' ? '#22c55e' : tint === 'amber' ? '#f59e0b' : '#ef4444';
-    ctx.shadowBlur = 10 * s;
-    ctx.beginPath();
-    ctx.arc(pt.sx, pt.sy, ballR, 0, Math.PI * 2);
-    ctx.fillStyle = g;
-    ctx.fill();
-
-    // Cricket seam ring
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = Math.max(0.8, ballR * 0.14);
-    ctx.beginPath();
-    ctx.ellipse(pt.sx, pt.sy, ballR * 0.35, ballR * 0.92, -0.35, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  };
-
-  // 4. Compute Smooth 3D Ball Trajectory Samples (Release -> Bounce -> Impact -> Stumps)
-  const releaseOffsetCm = lbw.pitchOffsetCm * 0.45;
-  const releaseDistM = 10.2;
-  const releaseHeightCm = 188;
-
-  const sampleSeg1 = (t: number) => {
-    // Parabolic gravity drop onto pitch bounce
-    const off = releaseOffsetCm + (lbw.pitchOffsetCm - releaseOffsetCm) * t;
-    const dist = releaseDistM + (lbw.pitchDistFromStumpsM - releaseDistM) * t;
-    const hCm = releaseHeightCm * (1 - t) * (1 - 0.18 * t);
-    return { off, dist, hCm };
-  };
-
-  const sampleSeg2 = (t: number) => {
-    // Slight rising arc + subtle seam curve after bounce to pad impact
-    const off = lbw.pitchOffsetCm + (lbw.impactOffsetCm - lbw.pitchOffsetCm) * Math.pow(t, 0.92);
-    const dist = lbw.pitchDistFromStumpsM + (lbw.impactDistFromStumpsM - lbw.pitchDistFromStumpsM) * t;
-    const hCm = lbw.impactHeightCm * Math.sin((t * Math.PI) / 2);
-    return { off, dist, hCm };
-  };
-
-  const sampleSeg3 = (t: number) => {
-    // Projected trajectory from impact -> stumps plane (z = 0)
-    const off = lbw.impactOffsetCm + (lbw.stumpArriveOffsetCm - lbw.impactOffsetCm) * t;
-    const dist = lbw.impactDistFromStumpsM * (1 - t);
-    const hCm = lbw.impactHeightCm + (lbw.stumpArriveHeightCm - lbw.impactHeightCm) * t;
-    return { off, dist, hCm };
-  };
-
-  const drawVolumetricPath = (
-    sampler: (t: number) => { off: number; dist: number; hCm: number },
-    tMax: number,
-    coreColor: string,
-    glowColor: string,
-    dashed = false
-  ) => {
-    if (tMax <= 0) return;
-    const steps = 18;
-    const pts: { sx: number; sy: number; r: number }[] = [];
-    for (let i = 0; i <= steps; i++) {
-      const tt = (i / steps) * tMax;
-      const sample = sampler(tt);
-      const mp = mapPoint(sample.off, sample.dist, sample.hCm);
-      pts.push({
-        sx: mp.sx,
-        sy: mp.sy,
-        r: Math.max(3 * s, BALL_RADIUS_CM * 4.35 * mp.scale * s)
-      });
-    }
-
-    // Translucent outer volumetric cone/tube
-    ctx.save();
-    if (dashed) ctx.setLineDash([8 * s, 5 * s]);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = glowColor;
-    ctx.lineWidth = pts[pts.length - 1].r * 1.65;
-    ctx.beginPath();
-    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
-    ctx.stroke();
-
-    // Crisp bright center spine
-    ctx.strokeStyle = coreColor;
-    ctx.lineWidth = Math.max(2.2 * s, pts[pts.length - 1].r * 0.42);
-    ctx.beginPath();
-    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
-    ctx.stroke();
-    ctx.restore();
-  };
-
-  // Segment 1: Release -> Pitch Bounce
-  const t1 = Math.min(1, progress / 0.38);
-  drawVolumetricPath(sampleSeg1, t1, '#fca5a5', 'rgba(239, 68, 68, 0.34)');
-
-  if (t1 >= 1) {
-    const bp = mapPoint(lbw.pitchOffsetCm, lbw.pitchDistFromStumpsM, 0);
-    const bounceSafe = lbw.pitchLine === 'outside-leg';
-    const bColor = bounceSafe ? '#22c55e' : '#ef4444';
-    // Perspective ground impact ring on pitch
-    ctx.save();
-    ctx.strokeStyle = bColor;
-    ctx.lineWidth = 2.2 * s;
-    ctx.beginPath();
-    ctx.ellipse(bp.sx, bp.groundY, 13 * bp.scale * s, 5.5 * bp.scale * s, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = bColor;
-    ctx.beginPath();
-    ctx.ellipse(bp.sx, bp.groundY, 6 * bp.scale * s, 2.8 * bp.scale * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Segment 2: Bounce -> Impact
-  const t2 = progress > 0.38 ? Math.min(1, (progress - 0.38) / 0.3) : 0;
-  if (t2 > 0) {
-    drawVolumetricPath(sampleSeg2, t2, '#fca5a5', 'rgba(239, 68, 68, 0.42)');
-  }
-
-  if (t2 >= 1) {
-    const ip = mapPoint(lbw.impactOffsetCm, lbw.impactDistFromStumpsM, lbw.impactHeightCm);
-    const impactSafe =
-      lbw.impactLine === 'outside-leg' || (lbw.impactLine === 'outside-off' && lbw.shotOffered);
-    const iColor = impactSafe ? '#22c55e' : '#ef4444';
-
-    // Subtle translucent batter pad silhouette behind impact point
-    ctx.save();
-    const padW = 24 * ip.scale * s;
-    const padH = 74 * ip.scale * s;
-    drawRoundedRect(ctx, ip.sx - padW / 2, ip.groundY - padH, padW, padH, 8 * s);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-    ctx.lineWidth = 1.2 * s;
-    ctx.stroke();
-    ctx.restore();
-
-    // Glowing impact marker ring
-    ctx.save();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2 * s;
-    ctx.fillStyle = iColor;
-    ctx.beginPath();
-    ctx.arc(ip.sx, ip.sy, 7.5 * ip.scale * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 5. Realistic 3D Batter's Stumps & Zing Bails (drawn before/around final projection!)
-  const projTint: 'red' | 'green' | 'amber' =
-    lbw.wicketsResult === 'hitting'
-      ? 'red'
-      : lbw.wicketsResult === 'umpires-call'
-      ? 'amber'
-      : 'green';
-  const zingLit = progress > 0.88 && lbw.wicketsResult !== 'missing';
-  const stumpGlow = lbw.wicketsResult === 'hitting' ? '#ef4444' : '#f59e0b';
-
-  [-STUMP_HALF_WIDTH_CM, 0, STUMP_HALF_WIDTH_CM].forEach((offCm) => {
-    const base = mapPoint(offCm, 0, 0);
-    const top = mapPoint(offCm, 0, STUMP_HEIGHT_CM);
-    const stumpW = 6.2 * s;
-
-    // Ground shadow cast by stump
-    ctx.save();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.lineWidth = stumpW;
-    ctx.beginPath();
-    ctx.moveTo(base.sx, base.groundY);
-    ctx.lineTo(base.sx + 14 * s, base.groundY - 5 * s);
-    ctx.stroke();
-    ctx.restore();
-
-    // 3D cylindrical wooden/LED stump body
-    ctx.save();
-    if (zingLit) {
-      ctx.shadowColor = stumpGlow;
-      ctx.shadowBlur = 14 * s;
-    }
-    const sg = ctx.createLinearGradient(base.sx - stumpW / 2, 0, base.sx + stumpW / 2, 0);
-    if (zingLit) {
-      sg.addColorStop(0, '#ffffff');
-      sg.addColorStop(0.45, stumpGlow);
-      sg.addColorStop(1, '#7f1d1d');
-    } else {
-      sg.addColorStop(0, '#fef9c3');
-      sg.addColorStop(0.55, '#eab308');
-      sg.addColorStop(1, '#854d0e');
-    }
-    ctx.fillStyle = sg;
-    drawRoundedRect(ctx, base.sx - stumpW / 2, top.sy, stumpW, base.sy - top.sy, 2.5 * s);
-    ctx.fill();
-    ctx.restore();
-  });
-
-  // Sculpted 2-piece ZING Bails on top of stumps
-  const sLeftTop = mapPoint(-STUMP_HALF_WIDTH_CM, 0, STUMP_HEIGHT_CM);
-  const sMidTop = mapPoint(0, 0, STUMP_HEIGHT_CM);
-  const sRightTop = mapPoint(STUMP_HALF_WIDTH_CM, 0, STUMP_HEIGHT_CM);
-  ctx.save();
-  if (zingLit) {
-    ctx.shadowColor = stumpGlow;
-    ctx.shadowBlur = 12 * s;
-  }
-  ctx.strokeStyle = zingLit ? '#fecaca' : '#fef08a';
-  ctx.lineWidth = 3.8 * s;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(sLeftTop.sx, sLeftTop.sy);
-  ctx.quadraticCurveTo(
-    (sLeftTop.sx + sMidTop.sx) / 2,
-    sLeftTop.sy - 3 * s,
-    sMidTop.sx - 1 * s,
-    sMidTop.sy
-  );
-  ctx.moveTo(sMidTop.sx + 1 * s, sMidTop.sy);
-  ctx.quadraticCurveTo(
-    (sMidTop.sx + sRightTop.sx) / 2,
-    sRightTop.sy - 3 * s,
-    sRightTop.sx,
-    sRightTop.sy
-  );
-  ctx.stroke();
-  ctx.restore();
-
-  // Segment 3: Impact -> Projected Stump Cone + Moving/Final 3D Ball
-  const t3 = progress > 0.68 ? Math.min(1, (progress - 0.68) / 0.32) : 0;
-  if (t3 > 0) {
-    const projGlow =
-      projTint === 'red'
-        ? 'rgba(239, 68, 68, 0.48)'
-        : projTint === 'amber'
-        ? 'rgba(245, 158, 11, 0.48)'
-        : 'rgba(34, 197, 94, 0.48)';
-    const projCore =
-      projTint === 'red' ? '#fecaca' : projTint === 'amber' ? '#fde68a' : '#bbf7d0';
-    drawVolumetricPath(sampleSeg3, t3, projCore, projGlow, true);
-  }
-
-  // Active animated 3D cricket ball along current trajectory point
-  if (progress < 0.38) {
-    const b = sampleSeg1(t1);
-    draw3DBall(b.off, b.dist, b.hCm, 'red');
-  } else if (progress < 0.68) {
-    const b = sampleSeg2(t2);
-    draw3DBall(b.off, b.dist, b.hCm, 'red');
-  } else {
-    const b = sampleSeg3(t3);
-    draw3DBall(b.off, b.dist, b.hCm, projTint);
-  }
-
-  ctx.restore(); // end 3D pitch viewport clip
-
-  // Subtle inner border on 3D pitch viewport
-  ctx.save();
-  drawRoundedRect(ctx, pitchX, pitchY, pitchW, pitchH, 10 * s);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-  ctx.lineWidth = 1.2 * s;
-  ctx.stroke();
-  ctx.restore();
-
-  // Right: 4 Broadcast Decision Plates (Progressive Reveal synced with trajectory!)
-  const rightX = pitchX + pitchW + 13 * s;
-  const rightW = x + w - rightX - pitchPad;
-  const boxGap = 9 * s;
-  const cardTop = pitchY;
-  const smallH = Math.round((pitchH - boxGap * 3 - 78 * s) / 3);
-
-  const pitchRevealed = progress >= 0.38;
-  const impactRevealed = progress >= 0.68;
-  const wicketsRevealed = progress >= 0.96;
-
-  const pitchBadgeColor =
-    lbw.pitchLine === 'outside-leg'
-      ? '#16a34a'
-      : lbw.pitchLine === 'outside-off'
-      ? '#ea580c'
-      : '#dc2626';
-  const impactSafe =
-    lbw.impactLine === 'outside-leg' || (lbw.impactLine === 'outside-off' && lbw.shotOffered);
-  const impactBadgeColor = impactSafe ? '#16a34a' : '#dc2626';
-  const wicketsBadgeColor =
-    lbw.wicketsResult === 'hitting'
-      ? '#dc2626'
-      : lbw.wicketsResult === 'umpires-call'
-      ? '#d97706'
-      : '#16a34a';
-
-  const drawRow = (
-    rowY: number,
-    title: string,
-    value: string,
-    badgeColor: string,
-    revealed: boolean,
-    extraNote?: string
-  ) => {
-    drawRoundedRect(ctx, rightX, rowY, rightW, smallH, 8 * s);
-    const rowGrad = ctx.createLinearGradient(rightX, rowY, rightX, rowY + smallH);
-    rowGrad.addColorStop(0, 'rgba(18, 33, 72, 0.95)');
-    rowGrad.addColorStop(1, 'rgba(10, 19, 44, 0.95)');
-    ctx.fillStyle = rowGrad;
-    ctx.fill();
-    ctx.strokeStyle = revealed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.09)';
-    ctx.lineWidth = 1.2 * s;
-    ctx.stroke();
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = `700 ${Math.round(11 * s)}px Inter, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, rightX + 12 * s, rowY + smallH * (extraNote && revealed ? 0.34 : 0.5));
-
-    if (extraNote && revealed) {
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = `600 ${Math.round(10 * s)}px Inter, sans-serif`;
-      ctx.fillText(extraNote, rightX + 12 * s, rowY + smallH * 0.72, rightW * 0.42);
-    }
-
-    const pillW = Math.min(rightW * 0.53, 174 * s);
-    const pillH = smallH - 12 * s;
-    const pillX = rightX + rightW - pillW - 6 * s;
-    const pillY = rowY + 6 * s;
-    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 6 * s);
-    ctx.fillStyle = revealed ? badgeColor : 'rgba(30, 41, 59, 0.75)';
-    ctx.fill();
-
-    ctx.fillStyle = revealed ? '#ffffff' : '#64748b';
-    ctx.font = `800 ${Math.round(13 * s)}px Oswald, Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(revealed ? value : 'TRACKING...', pillX + pillW / 2, pillY + pillH / 2 + 1, pillW - 10 * s);
-  };
-
-  drawRow(
-    cardTop,
-    'PITCHING',
-    formatZoneLabel(lbw.pitchLine),
-    pitchBadgeColor,
-    pitchRevealed,
-    `${lbw.pitchDistFromStumpsM.toFixed(1)}m length`
-  );
-  drawRow(
-    cardTop + smallH + boxGap,
-    'IMPACT',
-    formatZoneLabel(lbw.impactLine),
-    impactBadgeColor,
-    impactRevealed,
-    lbw.batInvolved
-      ? 'Bat / Edge Hit'
-      : lbw.shotOffered
-      ? 'Shot Offered'
-      : 'No Shot Offered'
-  );
-  drawRow(
-    cardTop + (smallH + boxGap) * 2,
-    'WICKETS',
-    lbw.wicketsResult === 'hitting'
-      ? 'HITTING'
-      : lbw.wicketsResult === 'umpires-call'
-      ? "UMPIRE'S CALL"
-      : 'MISSING',
-    wicketsBadgeColor,
-    wicketsRevealed,
-    lbw.wicketsDetail
-  );
-
-  // Final Decision Stamp
-  const decY = cardTop + (smallH + boxGap) * 3;
-  const decH = Math.max(68 * s, pitchY + pitchH - decY);
-  const isOut = lbw.finalDecision === 'OUT';
-  drawRoundedRect(ctx, rightX, decY, rightW, decH, 10 * s);
-
-  if (wicketsRevealed) {
-    const dGrad = ctx.createLinearGradient(rightX, decY, rightX, decY + decH);
-    dGrad.addColorStop(0, isOut ? '#ef4444' : '#22c55e');
-    dGrad.addColorStop(1, isOut ? '#b91c1c' : '#15803d');
-    ctx.fillStyle = dGrad;
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.8 * s;
-    ctx.stroke();
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `800 ${Math.round(28 * s)}px Oswald, Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(lbw.finalDecision, rightX + rightW / 2, decY + decH * 0.42);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    ctx.font = `600 ${Math.round(10.5 * s)}px Inter, sans-serif`;
-    ctx.fillText(lbw.reasonText, rightX + rightW / 2, decY + decH * 0.78, rightW - 18 * s);
-  } else {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(249, 115, 22, 0.45)';
-    ctx.lineWidth = 1.4 * s;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fdba74';
-    ctx.font = `800 ${Math.round(18 * s)}px Oswald, Inter, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ANALYZING TRAJECTORY...', rightX + rightW / 2, decY + decH * 0.5);
-  }
-
-  ctx.restore();
-}

@@ -3,7 +3,8 @@ import {
   CricketPlayer,
   CricketTeam,
   CricketTournament,
-  ScoreboardVisualConfig
+  ScoreboardVisualConfig,
+  WicketType
 } from '../types/cricket';
 
 export function makeId(prefix: string): string {
@@ -219,4 +220,67 @@ export function getEliminatedTeamIds(tournament: CricketTournament | null): Set<
     }
   }
   return eliminated;
+}
+
+export const WICKET_TYPE_OPTIONS: { id: WicketType; label: string; needsFielder?: boolean }[] = [
+  { id: 'bowled', label: 'Bowled' },
+  { id: 'caught', label: 'Caught', needsFielder: true },
+  { id: 'lbw', label: 'LBW' },
+  { id: 'run-out', label: 'Run Out', needsFielder: true },
+  { id: 'stumped', label: 'Stumped', needsFielder: true },
+  { id: 'hit-wicket', label: 'Hit Wicket' },
+  { id: 'retired-out', label: 'Retired Out' }
+];
+
+export function formatWicketDismissal(params: {
+  wicketType: WicketType;
+  bowlerName: string;
+  fielderName?: string;
+}): { dismissalText: string; typeLabel: string; bowlerGetsWicket: boolean } {
+  const { wicketType, bowlerName, fielderName } = params;
+  const f = fielderName?.trim() || '';
+  switch (wicketType) {
+    case 'bowled':
+      return {
+        typeLabel: 'Bowled',
+        dismissalText: `b ${bowlerName}`,
+        bowlerGetsWicket: true
+      };
+    case 'caught':
+      return {
+        typeLabel: 'Caught',
+        dismissalText: f ? `c ${f} b ${bowlerName}` : `c & b ${bowlerName}`,
+        bowlerGetsWicket: true
+      };
+    case 'lbw':
+      return {
+        typeLabel: 'LBW',
+        dismissalText: `lbw b ${bowlerName}`,
+        bowlerGetsWicket: true
+      };
+    case 'run-out':
+      return {
+        typeLabel: 'Run Out',
+        dismissalText: f ? `run out (${f})` : 'run out',
+        bowlerGetsWicket: false
+      };
+    case 'stumped':
+      return {
+        typeLabel: 'Stumped',
+        dismissalText: f ? `st ${f} b ${bowlerName}` : `st b ${bowlerName}`,
+        bowlerGetsWicket: true
+      };
+    case 'hit-wicket':
+      return {
+        typeLabel: 'Hit Wicket',
+        dismissalText: `hit wicket b ${bowlerName}`,
+        bowlerGetsWicket: true
+      };
+    case 'retired-out':
+      return {
+        typeLabel: 'Retired Out',
+        dismissalText: 'retired out',
+        bowlerGetsWicket: false
+      };
+  }
 }

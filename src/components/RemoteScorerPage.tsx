@@ -252,7 +252,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
     setOverlay((prev) => ({
       ...prev,
       hudMode: 'auto',
-      activeLbw: null,
       breakHeading: 'MATCH RESULT',
       breakSubheading: stageAndTeams
     }));
@@ -391,14 +390,6 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
               >
                 <Camera size={12} /> Snap
               </button>
-              {overlay.activeLbw && (
-                <button
-                  className="btn btn-danger btn-xs"
-                  onClick={() => setOverlay((p) => ({ ...p, activeLbw: null }))}
-                >
-                  Hide LBW
-                </button>
-              )}
               <button
                 className="btn btn-ghost btn-xs"
                 onClick={() => setConnectedRoomId('')}
