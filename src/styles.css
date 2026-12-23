@@ -1820,3 +1820,58 @@ input[type='range'] {
   border-top: 1px solid var(--border);
   background: #050914;
 }
+
+/* Per-Tournament HUD Theme Swatch Selector */
+.hud-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.hud-theme-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.hud-theme-pill:hover {
+  border-color: rgba(249, 115, 22, 0.55);
+}
+
+.hud-theme-pill-active {
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.16);
+}
+
+.hud-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.hud-swatch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.hud-theme-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

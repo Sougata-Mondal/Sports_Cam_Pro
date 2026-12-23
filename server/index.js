@@ -209,12 +209,19 @@ app.put('/api/state', requireAuth, async (req, res) => {
   }
 });
 
-// Serve built frontend if present
+// Serve built frontend if present (prevent stale caching on HTML shell & service worker)
+app.use((req, res, next) => {
+  if (req.path === '/sw.js' || req.path === '/' || req.path.endsWith('.html')) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  }
+  next();
+});
 app.use(express.static(DIST_DIR));
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
     return next();
   }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.sendFile(path.join(DIST_DIR, 'index.html'), (err) => {
     if (err) {
       res.status(200).send(

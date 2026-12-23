@@ -68,11 +68,28 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
             <span>No Active Match</span>
           </div>
           <p className="muted-note">
-            Create a tournament, add your teams and player names, then load a match to start live scoring.
+            Create a tournament or quick match, add your teams and player names, then load a match to start live scoring.
           </p>
-          <button className="btn btn-primary btn-sm mt-sm" onClick={onGoToTeams}>
-            Go to Teams &amp; Tournament Setup
-          </button>
+          <div className="row-2 mt-sm">
+            <button className="btn btn-primary btn-sm" onClick={onGoToTeams}>
+              Go to Teams &amp; Setup
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                setOverlay((p) => ({
+                  ...p,
+                  hudMode: 'auto',
+                  breakHeading: '',
+                  breakSubheading: '',
+                  previewMatchup: null
+                }))
+              }
+            >
+              Show Break HUD
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -537,7 +554,48 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     setOverlay((p) => ({ ...p, hudMode: 'auto', activeBanner: null }));
   };
 
-  const tossWinnerTeam = match.tossWinnerId === teamA.id ? teamA : teamB;
+  const tossWinnerTeam =
+    match.tossWinnerId === teamA.id
+      ? teamA
+      : match.tossWinnerId === teamB.id
+      ? teamB
+      : null;
+
+  const handleUpdatePreMatchToss = (nextWinnerId: string, nextDecision: 'bat' | 'bowl') => {
+    onUpdateMatch((p) => {
+      const nextBatting =
+        !nextWinnerId ||
+        (nextWinnerId === teamA.id && nextDecision === 'bat') ||
+        (nextWinnerId === teamB.id && nextDecision === 'bowl')
+          ? teamA
+          : teamB;
+      const nextBowling = nextBatting.id === teamA.id ? teamB : teamA;
+      const nextBatters = getPlayingPlayersForTeam(p, nextBatting);
+      const nextBowlers = getPlayingPlayersForTeam(p, nextBowling);
+      const sameBatting = p.innings.battingTeamId === nextBatting.id;
+      return {
+        ...p,
+        tossWinnerId: nextWinnerId,
+        tossDecision: nextDecision,
+        innings: {
+          ...p.innings,
+          battingTeamId: nextBatting.id,
+          bowlingTeamId: nextBowling.id,
+          strikerId: sameBatting ? p.innings.strikerId : nextBatters[0]?.id || '',
+          nonStrikerId: sameBatting
+            ? p.innings.nonStrikerId
+            : nextBatters[1]?.id || nextBatters[0]?.id || '',
+          bowlerId: sameBatting
+            ? p.innings.bowlerId
+            : nextBowlers.find((pl) => pl.role === 'BOWL')?.id ||
+              nextBowlers[nextBowlers.length - 1]?.id ||
+              nextBowlers[0]?.id ||
+              ''
+        }
+      };
+    });
+    setOverlay((p) => ({ ...p, hudMode: 'auto', previewMatchup: null }));
+  };
 
   return (
     <div className="panel-stack">
@@ -605,18 +663,46 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       {match.phase === 'pre-match' && (
         <div className="card card-accent">
           <div className="card-header">
-            <span>Pre-Match / Toss Screen Active</span>
-            <span className="status-pill status-warn">TOSS HUD</span>
+            <span>{tossWinnerTeam ? 'Pre-Match / Toss Screen Active' : 'Pre-Match (Toss Awaited)'}</span>
+            <span className="status-pill status-warn">{tossWinnerTeam ? 'TOSS HUD' : 'PRE-TOSS'}</span>
           </div>
-          <p className="muted-note" style={{ marginBottom: 10 }}>
-            <strong>{teamA.name} vs {teamB.name}</strong> • {tossWinnerTeam.name} won the toss &amp; chose to {match.tossDecision} first. Select your opening batters &amp; bowler below, then start the live scorecard.
+          <p className="muted-note" style={{ marginBottom: 8 }}>
+            <strong>{teamA.name} vs {teamB.name}</strong> •{' '}
+            {tossWinnerTeam
+              ? `${tossWinnerTeam.name} won the toss & chose to ${match.tossDecision} first.`
+              : 'Toss details not entered yet — set toss below when ready.'}
           </p>
+          <div className="row-2" style={{ marginBottom: 8 }}>
+            <label className="field">
+              <span>Toss Winner</span>
+              <select
+                value={match.tossWinnerId}
+                onChange={(e) => handleUpdatePreMatchToss(e.target.value, match.tossDecision)}
+              >
+                <option value="">Toss Pending (Before Toss)</option>
+                <option value={teamA.id}>{teamA.name}</option>
+                <option value={teamB.id}>{teamB.name}</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Toss Decision</span>
+              <select
+                value={match.tossDecision}
+                onChange={(e) =>
+                  handleUpdatePreMatchToss(match.tossWinnerId, e.target.value as 'bat' | 'bowl')
+                }
+              >
+                <option value="bat">Bat First</option>
+                <option value="bowl">Bowl First</option>
+              </select>
+            </label>
+          </div>
           <button
             className="btn btn-primary btn-sm"
             style={{ width: '100%' }}
             onClick={() => {
               onUpdateMatch((p) => ({ ...p, phase: 'live' }));
-              setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+              setOverlay((p) => ({ ...p, hudMode: 'auto', previewMatchup: null }));
             }}
           >
             <Play size={14} /> Batters &amp; Bowler Ready — Show Main Scorecard
@@ -661,7 +747,8 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
               onClick={() =>
                 setOverlay((p) => ({
                   ...p,
-                  hudMode: p.hudMode === 'break' ? 'auto' : 'break'
+                  hudMode: p.hudMode === 'break' ? 'auto' : 'break',
+                  previewMatchup: null
                 }))
               }
             >

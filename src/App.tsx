@@ -323,6 +323,44 @@ const CricketBroadcastStudio: React.FC<{
         : teamB
       : null;
 
+  const effectiveVisual = useMemo<ScoreboardVisualConfig>(
+    () => ({
+      ...visual,
+      theme:
+        activeTournament?.hudTheme === 'flame-chevron'
+          ? 'flame-chevron'
+          : activeTournament?.hudTheme
+          ? 'broadcast-dark'
+          : visual.theme === 'flame-chevron'
+          ? 'flame-chevron'
+          : 'broadcast-dark',
+      template: activeTournament?.hudTemplate || visual.template
+    }),
+    [visual, activeTournament?.hudTheme, activeTournament?.hudTemplate]
+  );
+
+  const handleVisualChange: React.Dispatch<React.SetStateAction<ScoreboardVisualConfig>> =
+    useCallback(
+      (updater) => {
+        const next = typeof updater === 'function' ? updater(effectiveVisual) : updater;
+        setVisual(next);
+        if (
+          activeTournament &&
+          (next.theme !== (activeTournament.hudTheme || visual.theme) ||
+            next.template !== (activeTournament.hudTemplate || visual.template))
+        ) {
+          setTournaments((prev) =>
+            prev.map((t) =>
+              t.id === activeTournament.id
+                ? { ...t, hudTheme: next.theme, hudTemplate: next.template }
+                : t
+            )
+          );
+        }
+      },
+      [effectiveVisual, activeTournament, visual.theme, visual.template]
+    );
+
   // Initial hydration from backend database (/api/state)
   useEffect(() => {
     let cancelled = false;
@@ -486,11 +524,19 @@ const CricketBroadcastStudio: React.FC<{
     match,
     teamA,
     teamB,
-    visual,
+    effectiveVisual,
     overlay,
     broadcastState.isLiveWebRTC,
     broadcastState.viewerCount,
-    activeTournament ? { name: activeTournament.name, venue: activeTournament.venue } : null
+    activeTournament
+      ? {
+          name: activeTournament.name,
+          venue: activeTournament.venue,
+          format: activeTournament.format,
+          oversPerInnings: activeTournament.oversPerInnings,
+          logoDataUrl: activeTournament.logoDataUrl
+        }
+      : null
   );
 
   useEffect(() => {
@@ -868,6 +914,13 @@ const CricketBroadcastStudio: React.FC<{
     setTournaments([]);
     setActiveTournamentId('');
     setMatch(null);
+    setOverlay((p) => ({
+      ...p,
+      hudMode: 'auto',
+      breakHeading: '',
+      breakSubheading: '',
+      previewMatchup: null
+    }));
     try {
       localStorage.removeItem(STORAGE_TOURNAMENTS);
       localStorage.removeItem(STORAGE_ACTIVE_TOUR);
@@ -933,7 +986,16 @@ const CricketBroadcastStudio: React.FC<{
       ...prev,
       hudMode: 'auto',
       breakHeading: 'MATCH RESULT',
-      breakSubheading: stageAndTeams
+      breakSubheading: stageAndTeams,
+      previewMatchup: {
+        teamA,
+        teamB,
+        tournamentName: activeTournament.name,
+        matchStage: match.matchStage,
+        maxOvers: match.mainMatchMaxOvers ?? match.maxOvers,
+        venue: match.venue,
+        resultText
+      }
     }));
     setActiveTab('tournament');
     triggerBanner('MATCH RESULT', bannerSub, '#16a34a', 'scorecard-swipe');
@@ -1224,30 +1286,84 @@ const CricketBroadcastStudio: React.FC<{
                 activeTournament={activeTournament}
                 activeMatchTeamAId={teamA?.id || ''}
                 activeMatchTeamBId={teamB?.id || ''}
-                onSelectTournament={(id) => setActiveTournamentId(id)}
+                onSelectTournament={(id) => {
+                  setActiveTournamentId(id);
+                  if (!match || match.tournamentId !== id) {
+                    setOverlay((p) => ({
+                      ...p,
+                      hudMode: 'auto',
+                      breakHeading: '',
+                      breakSubheading: '',
+                      previewMatchup: null
+                    }));
+                  }
+                }}
                 onCreateTournament={(t) => {
                   setTournaments((prev) => [t, ...prev]);
                   setActiveTournamentId(t.id);
                   setMatch(null);
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
                 }}
-                onUpdateTournament={(updated) =>
+                onUpdateTournament={(updated) => {
+                  if (updated.hudTemplate && updated.hudTemplate !== activeTournament?.hudTemplate) {
+                    setVisual((v) => ({
+                      ...v,
+                      template: updated.hudTemplate!,
+                      position:
+                        updated.hudTemplate === 'top-bar'
+                          ? 'top-center'
+                          : updated.hudTemplate === 'corner-bug'
+                          ? 'top-left'
+                          : 'bottom-center'
+                    }));
+                  }
                   setTournaments((prev) =>
                     prev.map((t) => (t.id === updated.id ? updated : t))
-                  )
-                }
+                  );
+                }}
                 onDeleteTournament={(id) => {
                   const next = tournaments.filter((t) => t.id !== id);
                   setTournaments(next);
                   setActiveTournamentId(next[0]?.id || '');
                   setMatch(null);
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
                 }}
                 onClearAllData={handleClearAllData}
+                onShowBreakHud={() => {
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: match ? 'break' : 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
+                }}
                 onPreviewUpcomingMatch={(info) => {
                   setOverlay((prev) => ({
                     ...prev,
                     hudMode: 'break',
                     breakHeading: `${info.teamAName} VS ${info.teamBName}`,
-                    breakSubheading: `${info.tournamentName}  •  ${info.matchStage}  •  ${info.maxOvers} Overs`
+                    breakSubheading: `${info.tournamentName}  •  ${info.matchStage}  •  ${info.maxOvers} Overs`,
+                    previewMatchup: {
+                      teamA: info.teamA,
+                      teamB: info.teamB,
+                      tournamentName: info.tournamentName,
+                      matchStage: info.matchStage,
+                      maxOvers: info.maxOvers,
+                      venue: info.venue
+                    }
                   }));
                 }}
                 onStartMatch={(params) => {
@@ -1275,7 +1391,7 @@ const CricketBroadcastStudio: React.FC<{
                     )
                   );
                   setMatch(createdMatch);
-                  setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+                  setOverlay((p) => ({ ...p, hudMode: 'auto', previewMatchup: null }));
                   setActiveTab('scoring');
                 }}
               />
@@ -1297,7 +1413,7 @@ const CricketBroadcastStudio: React.FC<{
             )}
 
             {activeTab === 'design' && (
-              <ScoreboardDesignPanel visual={visual} onChange={setVisual} />
+              <ScoreboardDesignPanel visual={effectiveVisual} onChange={handleVisualChange} />
             )}
 
             {activeTab === 'live' && (
@@ -1340,6 +1456,15 @@ const CricketBroadcastStudio: React.FC<{
           activeMatch={match}
           onSelectTournamentForStudio={(id) => {
             setActiveTournamentId(id);
+            if (!match || match.tournamentId !== id) {
+              setOverlay((p) => ({
+                ...p,
+                hudMode: 'auto',
+                breakHeading: '',
+                breakSubheading: '',
+                previewMatchup: null
+              }));
+            }
             setActiveView('studio');
             setActiveTab('tournament');
           }}

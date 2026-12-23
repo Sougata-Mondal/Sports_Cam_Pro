@@ -173,6 +173,44 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
         : teamB
       : null;
 
+  const effectiveVisual = useMemo<ScoreboardVisualConfig>(
+    () => ({
+      ...visual,
+      theme:
+        activeTournament?.hudTheme === 'flame-chevron'
+          ? 'flame-chevron'
+          : activeTournament?.hudTheme
+          ? 'broadcast-dark'
+          : visual.theme === 'flame-chevron'
+          ? 'flame-chevron'
+          : 'broadcast-dark',
+      template: activeTournament?.hudTemplate || visual.template
+    }),
+    [visual, activeTournament?.hudTheme, activeTournament?.hudTemplate]
+  );
+
+  const handleVisualChange: React.Dispatch<React.SetStateAction<ScoreboardVisualConfig>> =
+    useCallback(
+      (updater) => {
+        const next = typeof updater === 'function' ? updater(effectiveVisual) : updater;
+        setVisual(next);
+        if (
+          activeTournament &&
+          (next.theme !== (activeTournament.hudTheme || visual.theme) ||
+            next.template !== (activeTournament.hudTemplate || visual.template))
+        ) {
+          setTournaments((prev) =>
+            prev.map((t) =>
+              t.id === activeTournament.id
+                ? { ...t, hudTheme: next.theme, hudTemplate: next.template }
+                : t
+            )
+          );
+        }
+      },
+      [effectiveVisual, activeTournament, visual.theme, visual.template]
+    );
+
   const triggerBanner = useCallback(
     (
       text: string,
@@ -253,7 +291,16 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
       ...prev,
       hudMode: 'auto',
       breakHeading: 'MATCH RESULT',
-      breakSubheading: stageAndTeams
+      breakSubheading: stageAndTeams,
+      previewMatchup: {
+        teamA,
+        teamB,
+        tournamentName: activeTournament.name,
+        matchStage: match.matchStage,
+        maxOvers: match.mainMatchMaxOvers ?? match.maxOvers,
+        venue: match.venue,
+        resultText
+      }
     }));
     setActiveTab('teams');
     triggerBanner('MATCH RESULT', bannerSub, '#16a34a', 'scorecard-swipe');
@@ -553,17 +600,37 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                 <div className="card">
                   <div className="card-header">
                     <span>Break / Idle Score HUD</span>
-                    <button
-                      className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() =>
-                        setOverlay((p) => ({
-                          ...p,
-                          hudMode: p.hudMode === 'break' ? 'auto' : 'break'
-                        }))
-                      }
-                    >
-                      {overlay.hudMode === 'break' ? 'Break HUD On' : 'Auto (Break when idle)'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {(overlay.previewMatchup || overlay.breakHeading || overlay.breakSubheading) && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() =>
+                            setOverlay((p) => ({
+                              ...p,
+                              hudMode: 'auto',
+                              breakHeading: '',
+                              breakSubheading: '',
+                              previewMatchup: null
+                            }))
+                          }
+                        >
+                          Reset Break HUD
+                        </button>
+                      )}
+                      <button
+                        className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() =>
+                          setOverlay((p) => ({
+                            ...p,
+                            hudMode: p.hudMode === 'break' ? 'auto' : 'break',
+                            previewMatchup: null
+                          }))
+                        }
+                      >
+                        {overlay.hudMode === 'break' ? 'Break HUD On' : 'Show Break HUD'}
+                      </button>
+                    </div>
                   </div>
                   <div className="row-2">
                     <label className="field">
@@ -590,7 +657,7 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
             )}
 
             {activeTab === 'design' && (
-              <ScoreboardDesignPanel visual={visual} onChange={setVisual} />
+              <ScoreboardDesignPanel visual={effectiveVisual} onChange={handleVisualChange} />
             )}
 
             {activeTab === 'teams' && (
@@ -599,32 +666,93 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                 activeTournament={activeTournament}
                 activeMatchTeamAId={teamA?.id || ''}
                 activeMatchTeamBId={teamB?.id || ''}
-                onSelectTournament={(id) => setActiveTournamentId(id)}
+                onSelectTournament={(id) => {
+                  setActiveTournamentId(id);
+                  if (!match || match.tournamentId !== id) {
+                    setOverlay((p) => ({
+                      ...p,
+                      hudMode: 'auto',
+                      breakHeading: '',
+                      breakSubheading: '',
+                      previewMatchup: null
+                    }));
+                  }
+                }}
                 onCreateTournament={(t) => {
                   setTournaments((prev) => [t, ...prev]);
                   setActiveTournamentId(t.id);
                   setMatch(null);
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
                 }}
-                onUpdateTournament={(updated) =>
-                  setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
-                }
+                onUpdateTournament={(updated) => {
+                  if (updated.hudTemplate && updated.hudTemplate !== activeTournament?.hudTemplate) {
+                    setVisual((v) => ({
+                      ...v,
+                      template: updated.hudTemplate!,
+                      position:
+                        updated.hudTemplate === 'top-bar'
+                          ? 'top-center'
+                          : updated.hudTemplate === 'corner-bug'
+                          ? 'top-left'
+                          : 'bottom-center'
+                    }));
+                  }
+                  setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+                }}
                 onDeleteTournament={(id) => {
                   const next = tournaments.filter((t) => t.id !== id);
                   setTournaments(next);
                   setActiveTournamentId(next[0]?.id || '');
                   setMatch(null);
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
                 }}
                 onClearAllData={() => {
                   setTournaments([]);
                   setActiveTournamentId('');
                   setMatch(null);
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
+                }}
+                onShowBreakHud={() => {
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: match ? 'break' : 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }));
                 }}
                 onPreviewUpcomingMatch={(info) => {
                   setOverlay((prev) => ({
                     ...prev,
                     hudMode: 'break',
                     breakHeading: `${info.teamAName} VS ${info.teamBName}`,
-                    breakSubheading: `${info.tournamentName}  •  ${info.matchStage}  •  ${info.maxOvers} Overs`
+                    breakSubheading: `${info.tournamentName}  •  ${info.matchStage}  •  ${info.maxOvers} Overs`,
+                    previewMatchup: {
+                      teamA: info.teamA,
+                      teamB: info.teamB,
+                      tournamentName: info.tournamentName,
+                      matchStage: info.matchStage,
+                      maxOvers: info.maxOvers,
+                      venue: info.venue
+                    }
                   }));
                 }}
                 onStartMatch={(params) => {
@@ -652,7 +780,7 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                     )
                   );
                   setMatch(createdMatch);
-                  setOverlay((p) => ({ ...p, hudMode: 'auto' }));
+                  setOverlay((p) => ({ ...p, hudMode: 'auto', previewMatchup: null }));
                   setActiveTab('score');
                 }}
               />
@@ -666,9 +794,21 @@ export const RemoteScorerPage: React.FC<RemoteScorerPageProps> = ({
                   setActiveTournamentId(id);
                   setActiveTab('teams');
                 }}
-                onUpdateTournament={(updated) =>
-                  setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
-                }
+                onUpdateTournament={(updated) => {
+                  if (updated.hudTemplate && updated.hudTemplate !== activeTournament?.hudTemplate) {
+                    setVisual((v) => ({
+                      ...v,
+                      template: updated.hudTemplate!,
+                      position:
+                        updated.hudTemplate === 'top-bar'
+                          ? 'top-center'
+                          : updated.hudTemplate === 'corner-bug'
+                          ? 'top-left'
+                          : 'bottom-center'
+                    }));
+                  }
+                  setTournaments((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+                }}
                 onDeleteTournament={(id) => {
                   const next = tournaments.filter((t) => t.id !== id);
                   setTournaments(next);

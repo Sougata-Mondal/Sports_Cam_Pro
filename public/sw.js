@@ -1,5 +1,5 @@
-const CACHE_NAME = 'bajrang-pro-cam-v1';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/logo.png', '/icon-192.png', '/icon-512.png'];
+const CACHE_NAME = 'bajrang-pro-cam-v2';
+const APP_SHELL = ['/manifest.webmanifest', '/logo.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -29,12 +29,29 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API calls, auth endpoints, or WebSocket paths
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
+  // Never cache API calls, auth endpoints, WebSocket paths, or the service worker itself
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws/') ||
+    url.pathname === '/sw.js'
+  ) {
     return;
   }
 
-  // Network-first so fresh deployments & live updates are always picked up immediately
+  // Always fetch HTML navigations directly from network with no-store so updates appear immediately
+  const isHtmlNav =
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    (req.headers.get('accept') || '').includes('text/html');
+
+  if (isHtmlNav) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' }).catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Network-first for static assets with cache fallback when offline
   event.respondWith(
     fetch(req)
       .then((res) => {

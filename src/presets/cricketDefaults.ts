@@ -2,10 +2,38 @@ import {
   CricketMatchState,
   CricketPlayer,
   CricketTeam,
+  CricketTemplate,
   CricketTournament,
+  ScoreboardTheme,
   ScoreboardVisualConfig,
   WicketType
 } from '../types/cricket';
+
+export const HUD_THEME_OPTIONS: {
+  id: ScoreboardTheme;
+  label: string;
+  accentColor: string;
+  bgPreview: string;
+}[] = [
+  {
+    id: 'broadcast-dark',
+    label: 'Royal Sapphire HUD (Default)',
+    accentColor: '#06b6d4',
+    bgPreview: '#081b3d'
+  },
+  {
+    id: 'flame-chevron',
+    label: 'Flame Chevron HUD',
+    accentColor: '#f97316',
+    bgPreview: '#1c0a04'
+  }
+];
+
+export const HUD_TEMPLATE_OPTIONS: { id: CricketTemplate; label: string }[] = [
+  { id: 'tv-strip', label: 'TV Broadcast Strip' },
+  { id: 'corner-bug', label: 'Compact Corner Bug' },
+  { id: 'top-bar', label: 'Top Match Strip' }
+];
 
 export function makeId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
@@ -42,10 +70,11 @@ export function createMatchFromTeams(
     playingTeamBIds?: string[];
   }
 ): CricketMatchState {
-  const tossWinnerId = options?.tossWinnerId || teamA.id;
+  const tossWinnerId = options?.tossWinnerId ?? '';
   const tossDecision = options?.tossDecision || 'bat';
 
   const battingTeam =
+    !tossWinnerId ||
     (tossWinnerId === teamA.id && tossDecision === 'bat') ||
     (tossWinnerId === teamB.id && tossDecision === 'bowl')
       ? teamA

@@ -44,7 +44,13 @@ export function useCameraRecorder(
   overlay: OverlayConfig,
   isLiveWebRTC: boolean,
   viewerCount: number,
-  tournamentMeta?: { name: string; venue?: string } | null
+  tournamentMeta?: {
+    name: string;
+    venue?: string;
+    format?: string;
+    oversPerInnings?: number;
+    logoDataUrl?: string;
+  } | null
 ) {
   const [settings, setSettings] = useState<CameraSettings>({
     deviceId: '',

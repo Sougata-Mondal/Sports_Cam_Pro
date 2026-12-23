@@ -20,7 +20,7 @@ export interface CricketTeam {
 }
 
 export type CricketFormat = 'T10' | 'T20' | 'ODI' | 'CUSTOM';
-export type TournamentStructure = 'league' | 'knockout';
+export type TournamentStructure = 'friendly' | 'league' | 'knockout';
 export type RoundRobinCount = 1 | 2;
 
 export interface InningsSnapshot {
@@ -64,6 +64,8 @@ export interface CricketTournament {
   oversPerInnings: number;
   venue: string;
   logoDataUrl?: string;
+  hudTheme?: ScoreboardTheme;
+  hudTemplate?: CricketTemplate;
   teams: CricketTeam[];
   matches?: TournamentMatchRecord[];
   createdAt: string;
@@ -138,11 +140,7 @@ export interface InningsState {
 }
 
 export type CricketTemplate = 'tv-strip' | 'corner-bug' | 'top-bar';
-export type ScoreboardTheme =
-  | 'broadcast-dark'
-  | 'neon-esports'
-  | 'classic-light'
-  | 'gold-championship';
+export type ScoreboardTheme = 'broadcast-dark' | 'flame-chevron';
 export type ScoreboardPosition =
   | 'top-left'
   | 'top-center'
@@ -210,6 +208,15 @@ export interface OverlayConfig {
   hudMode?: 'auto' | 'break';
   breakHeading?: string;
   breakSubheading?: string;
+  previewMatchup?: {
+    teamA: CricketTeam;
+    teamB: CricketTeam;
+    tournamentName: string;
+    matchStage: string;
+    maxOvers: number;
+    venue?: string;
+    resultText?: string;
+  } | null;
   showSquadCard: 'none' | 'teamA' | 'teamB' | 'matchSummary';
   activeBanner: {
     id: number;

@@ -277,17 +277,37 @@ export const OverlaysAndBroadcastPanel: React.FC<OverlaysAndBroadcastPanelProps>
       <div className="card">
         <div className="card-header">
           <span>Break / Idle Score HUD</span>
-          <button
-            className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() =>
-              setOverlay((p) => ({
-                ...p,
-                hudMode: p.hudMode === 'break' ? 'auto' : 'break'
-              }))
-            }
-          >
-            {overlay.hudMode === 'break' ? 'Break HUD On' : 'Auto (Break when idle)'}
-          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {(overlay.previewMatchup || overlay.breakHeading || overlay.breakSubheading) && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() =>
+                  setOverlay((p) => ({
+                    ...p,
+                    hudMode: 'auto',
+                    breakHeading: '',
+                    breakSubheading: '',
+                    previewMatchup: null
+                  }))
+                }
+              >
+                Reset Break HUD
+              </button>
+            )}
+            <button
+              className={`btn btn-xs ${overlay.hudMode === 'break' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() =>
+                setOverlay((p) => ({
+                  ...p,
+                  hudMode: p.hudMode === 'break' ? 'auto' : 'break',
+                  previewMatchup: null
+                }))
+              }
+            >
+              {overlay.hudMode === 'break' ? 'Break HUD On' : 'Show Break HUD'}
+            </button>
+          </div>
         </div>
         <div className="row-2">
           <label className="field">

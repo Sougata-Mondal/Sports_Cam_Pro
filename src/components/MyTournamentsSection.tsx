@@ -169,7 +169,9 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
     setEditFormat(t.format);
     setEditStructure(t.structure || 'league');
     setEditRoundRobin(t.roundRobinCount || 1);
-    setEditMaxTeams(t.maxTeams || (t.structure === 'knockout' ? 8 : 8));
+    setEditMaxTeams(
+      t.structure === 'friendly' ? 2 : t.maxTeams || (t.structure === 'knockout' ? 8 : 8)
+    );
     setEditPlayersPerTeam(t.playersPerTeam || 11);
     setEditOvers(t.oversPerInnings);
     setEditVenue(t.venue);
@@ -488,12 +490,17 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                               const st = e.target.value as TournamentStructure;
                               setEditStructure(st);
                               const valid =
-                                st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                                st === 'friendly'
+                                  ? [2]
+                                  : st === 'knockout'
+                                  ? KNOCKOUT_TEAM_COUNTS
+                                  : LEAGUE_TEAM_COUNTS;
                               if (!valid.includes(editMaxTeams)) {
                                 setEditMaxTeams(valid[0]);
                               }
                             }}
                           >
+                            <option value="friendly">Quick Match</option>
                             <option value="league">League</option>
                             <option value="knockout">Knockout</option>
                           </select>
@@ -513,7 +520,11 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                           </label>
                         ) : (
                           <div className="field" style={{ justifyContent: 'flex-end' }}>
-                            <span className="muted-note">Loser knocked out</span>
+                            <span className="muted-note">
+                              {editStructure === 'friendly'
+                                ? 'Friendly 2-team match'
+                                : 'Loser knocked out'}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -522,9 +533,12 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                           <span>Total Teams</span>
                           <select
                             value={editMaxTeams}
+                            disabled={editStructure === 'friendly'}
                             onChange={(e) => setEditMaxTeams(Number(e.target.value))}
                           >
-                            {(editStructure === 'knockout'
+                            {(editStructure === 'friendly'
+                              ? [2]
+                              : editStructure === 'knockout'
                               ? KNOCKOUT_TEAM_COUNTS
                               : LEAGUE_TEAM_COUNTS
                             ).map((n) => (
@@ -611,7 +625,9 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                           <div className="tour-card-meta" style={{ marginTop: 4 }}>
                             <MapPin size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
                             {t.venue || 'No venue specified'} •{' '}
-                            {t.structure === 'knockout'
+                            {t.structure === 'friendly'
+                              ? 'Quick Match (Friendly)'
+                              : t.structure === 'knockout'
                               ? 'Knockout'
                               : `League (${t.roundRobinCount || 1}x Round Robin)`}
                           </div>
@@ -717,7 +733,9 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
               {selectedTournament.format} ({selectedTournament.oversPerInnings} Overs)
             </span>
             <span className="sport-badge">
-              {selectedTournament.structure === 'knockout'
+              {selectedTournament.structure === 'friendly'
+                ? 'Quick Match (Friendly)'
+                : selectedTournament.structure === 'knockout'
                 ? 'Knockout'
                 : `League (${selectedTournament.roundRobinCount || 1}x Round Robin)`}
             </span>
@@ -824,12 +842,17 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
                   const st = e.target.value as TournamentStructure;
                   setEditStructure(st);
                   const valid =
-                    st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                    st === 'friendly'
+                      ? [2]
+                      : st === 'knockout'
+                      ? KNOCKOUT_TEAM_COUNTS
+                      : LEAGUE_TEAM_COUNTS;
                   if (!valid.includes(editMaxTeams)) {
                     setEditMaxTeams(valid[0]);
                   }
                 }}
               >
+                <option value="friendly">Quick Match (2 Teams)</option>
                 <option value="league">League (Round Robin)</option>
                 <option value="knockout">Knockout</option>
               </select>
@@ -847,7 +870,11 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
               </label>
             ) : (
               <div className="field" style={{ justifyContent: 'flex-end' }}>
-                <span className="muted-note">Loser in each match is knocked out</span>
+                <span className="muted-note">
+                  {editStructure === 'friendly'
+                    ? 'Friendly 2-team quick match'
+                    : 'Loser in each match is knocked out'}
+                </span>
               </div>
             )}
           </div>
@@ -856,9 +883,12 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
               <span>Total Teams Allowed</span>
               <select
                 value={editMaxTeams}
+                disabled={editStructure === 'friendly'}
                 onChange={(e) => setEditMaxTeams(Number(e.target.value))}
               >
-                {(editStructure === 'knockout'
+                {(editStructure === 'friendly'
+                  ? [2]
+                  : editStructure === 'knockout'
                   ? KNOCKOUT_TEAM_COUNTS
                   : LEAGUE_TEAM_COUNTS
                 ).map((n) => (
@@ -1091,8 +1121,16 @@ export const MyTournamentsSection: React.FC<MyTournamentsSectionProps> = ({
           </div>
 
           {/* Points Table (League only) & Match History */}
-          <div className={selectedTournament.structure === 'knockout' ? 'panel-stack' : 'mt-two-col'}>
-            {selectedTournament.structure !== 'knockout' && (
+          <div
+            className={
+              selectedTournament.structure === 'knockout' ||
+              selectedTournament.structure === 'friendly'
+                ? 'panel-stack'
+                : 'mt-two-col'
+            }
+          >
+            {selectedTournament.structure !== 'knockout' &&
+              selectedTournament.structure !== 'friendly' && (
               <div className="card">
                 <div className="card-header">
                   <span><Shield size={14} /> Team Standings &amp; Points Table</span>

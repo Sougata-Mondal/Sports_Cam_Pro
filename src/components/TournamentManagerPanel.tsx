@@ -15,12 +15,19 @@ import {
   CricketFormat,
   CricketPlayer,
   CricketTeam,
+  CricketTemplate,
   CricketTournament,
   PlayerRole,
   RoundRobinCount,
+  ScoreboardTheme,
   TournamentStructure
 } from '../types/cricket';
-import { getEliminatedTeamIds, makeId } from '../presets/cricketDefaults';
+import {
+  getEliminatedTeamIds,
+  HUD_TEMPLATE_OPTIONS,
+  HUD_THEME_OPTIONS,
+  makeId
+} from '../presets/cricketDefaults';
 
 interface TournamentManagerPanelProps {
   tournaments: CricketTournament[];
@@ -32,6 +39,7 @@ interface TournamentManagerPanelProps {
   onUpdateTournament: (t: CricketTournament) => void;
   onDeleteTournament: (tournamentId: string) => void;
   onClearAllData: () => void;
+  onShowBreakHud?: () => void;
   onStartMatch: (params: {
     teamAId: string;
     teamBId: string;
@@ -44,11 +52,14 @@ interface TournamentManagerPanelProps {
     playingTeamBIds: string[];
   }) => void;
   onPreviewUpcomingMatch?: (params: {
+    teamA: CricketTeam;
+    teamB: CricketTeam;
     teamAName: string;
     teamBName: string;
     matchStage: string;
     maxOvers: number;
     tournamentName: string;
+    venue: string;
   }) => void;
 }
 
@@ -82,6 +93,14 @@ const KNOCKOUT_MATCH_TYPES = [
   'Knockout Match'
 ];
 
+const FRIENDLY_MATCH_TYPES = ['Friendly Match', 'Practice Match', 'Exhibition Match'];
+
+function getMatchTypesForStructure(structure: TournamentStructure): string[] {
+  if (structure === 'friendly') return FRIENDLY_MATCH_TYPES;
+  if (structure === 'knockout') return KNOCKOUT_MATCH_TYPES;
+  return LEAGUE_MATCH_TYPES;
+}
+
 function readLogoFile(file: File | undefined, cb: (dataUrl: string) => void) {
   if (!file) return;
   const reader = new FileReader();
@@ -101,10 +120,12 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
   onUpdateTournament,
   onDeleteTournament,
   onClearAllData,
+  onShowBreakHud,
   onStartMatch,
   onPreviewUpcomingMatch
 }) => {
   const [creatingTournament, setCreatingTournament] = useState(!activeTournament);
+  const [createMode, setCreateMode] = useState<'quick' | 'tournament'>('quick');
   const [newTourName, setNewTourName] = useState('');
   const [newTourFormat, setNewTourFormat] = useState<CricketFormat>('T20');
   const [newTourStructure, setNewTourStructure] = useState<TournamentStructure>('league');
@@ -113,6 +134,8 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
   const [newTourPlayersPerTeam, setNewTourPlayersPerTeam] = useState<number>(11);
   const [newTourOvers, setNewTourOvers] = useState(20);
   const [newTourVenue, setNewTourVenue] = useState('');
+  const [newTourHudTheme, setNewTourHudTheme] = useState<ScoreboardTheme>('broadcast-dark');
+  const [newTourHudTemplate, setNewTourHudTemplate] = useState<CricketTemplate>('tv-strip');
 
   const [addingTeam, setAddingTeam] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
@@ -162,7 +185,9 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
   const activeStructure: TournamentStructure = activeTournament?.structure || 'league';
   const maxTeamsAllowed =
-    activeTournament?.maxTeams || (activeStructure === 'knockout' ? 8 : 8);
+    activeStructure === 'friendly'
+      ? 2
+      : activeTournament?.maxTeams || (activeStructure === 'knockout' ? 8 : 8);
   const maxPlayersAllowed = activeTournament?.playersPerTeam || 11;
   const isTeamLimitReached = Boolean(
     activeTournament && activeTournament.teams.length >= maxTeamsAllowed
@@ -170,8 +195,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
   const isSquadFull = Boolean(
     selectedTeam && selectedTeam.players.length >= maxPlayersAllowed
   );
-  const matchTypeOptions =
-    activeStructure === 'knockout' ? KNOCKOUT_MATCH_TYPES : LEAGUE_MATCH_TYPES;
+  const matchTypeOptions = getMatchTypesForStructure(activeStructure);
 
   const eliminatedSet = useMemo(
     () => getEliminatedTeamIds(activeTournament),
@@ -234,8 +258,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
   useEffect(() => {
     if (!activeTournament) return;
-    const validOptions =
-      activeTournament.structure === 'knockout' ? KNOCKOUT_MATCH_TYPES : LEAGUE_MATCH_TYPES;
+    const validOptions = getMatchTypesForStructure(activeTournament.structure || 'league');
     if (!validOptions.includes(matchStage)) {
       setMatchStage(validOptions[0]);
     }
@@ -271,25 +294,29 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
       const other = selectable.find((t) => t.id !== nextA);
       setMatchTeamBId(other?.id || selectable[1]?.id || selectable[0]?.id || '');
     }
-    if (!selectable.some((t) => t.id === tossWinnerId)) {
+    if (tossWinnerId && !selectable.some((t) => t.id === tossWinnerId)) {
       setTossWinnerId(selectable[0]?.id || '');
     }
   }, [activeTournament, editingTeamId, matchTeamAId, matchTeamBId, tossWinnerId, eliminatedSet]);
 
   const handleCreateTournament = () => {
-    const name = newTourName.trim();
+    const isQuick = createMode === 'quick';
+    const name = isQuick ? newTourName.trim() || 'Friendly Match' : newTourName.trim();
     if (!name) return;
+    const resolvedStructure: TournamentStructure = isQuick ? 'friendly' : newTourStructure;
     const created: CricketTournament = {
       id: makeId('tour'),
       name,
       format: newTourFormat,
-      structure: newTourStructure,
-      roundRobinCount: newTourStructure === 'league' ? newTourRoundRobin : undefined,
-      maxTeams: newTourMaxTeams,
+      structure: resolvedStructure,
+      roundRobinCount: resolvedStructure === 'league' ? newTourRoundRobin : undefined,
+      maxTeams: isQuick ? 2 : newTourMaxTeams,
       playersPerTeam: newTourPlayersPerTeam,
       eliminatedTeamIds: [],
       oversPerInnings: Math.max(0, newTourOvers),
       venue: newTourVenue.trim(),
+      hudTheme: newTourHudTheme,
+      hudTemplate: newTourHudTemplate,
       teams: [],
       createdAt: new Date().toISOString()
     };
@@ -298,6 +325,8 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
     setAddingTeam(true);
     setNewTourName('');
     setNewTourVenue('');
+    setNewTourHudTheme('broadcast-dark');
+    setNewTourHudTemplate('tv-strip');
   };
 
   const updateTeam = (teamId: string, updater: (team: CricketTeam) => CricketTeam) => {
@@ -437,146 +466,287 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
       {/* 1. Tournament Selector & Creator */}
       <div className="card card-accent">
         <div className="card-header">
-          <span><Trophy size={14} /> Custom Tournament</span>
+          <span>
+            <Trophy size={14} />{' '}
+            {creatingTournament || !activeTournament
+              ? createMode === 'quick'
+                ? 'Quick Match (2 Teams)'
+                : 'Custom Tournament'
+              : activeStructure === 'friendly'
+              ? 'Quick Match (Friendly)'
+              : 'Custom Tournament'}
+          </span>
           {activeTournament && (
             <button
               className="btn btn-primary btn-xs"
               onClick={() => setCreatingTournament((c) => !c)}
             >
-              <Plus size={12} /> {creatingTournament ? 'Cancel' : 'New Tournament'}
+              <Plus size={12} /> {creatingTournament ? 'Cancel' : 'New Match / Tournament'}
             </button>
           )}
         </div>
 
         {creatingTournament || !activeTournament ? (
           <div className="panel-stack">
-            <label className="field">
-              <span>Tournament Name</span>
-              <input
-                type="text"
-                value={newTourName}
-                onChange={(e) => setNewTourName(e.target.value)}
-                placeholder="Enter tournament name..."
-              />
-            </label>
             <div className="row-2">
-              <label className="field">
-                <span>Tournament Type</span>
-                <select
-                  value={newTourStructure}
-                  onChange={(e) => {
-                    const st = e.target.value as TournamentStructure;
-                    setNewTourStructure(st);
-                    if (st === 'knockout') {
-                      if (!KNOCKOUT_TEAM_COUNTS.includes(newTourMaxTeams)) {
-                        setNewTourMaxTeams(8);
-                      }
-                    } else {
-                      if (!LEAGUE_TEAM_COUNTS.includes(newTourMaxTeams)) {
-                        setNewTourMaxTeams(4);
-                      }
-                    }
-                  }}
-                >
-                  <option value="league">League (Round Robin)</option>
-                  <option value="knockout">Knockout (Loser Eliminated)</option>
-                </select>
-              </label>
-              {newTourStructure === 'league' ? (
-                <label className="field">
-                  <span>Round Robin (Times)</span>
-                  <select
-                    value={newTourRoundRobin}
-                    onChange={(e) =>
-                      setNewTourRoundRobin(Number(e.target.value) as RoundRobinCount)
-                    }
-                  >
-                    <option value={1}>1 Time (Single)</option>
-                    <option value={2}>2 Times (Double)</option>
-                  </select>
-                </label>
-              ) : (
-                <div className="field" style={{ justifyContent: 'flex-end' }}>
-                  <span className="muted-note">
-                    Losing team in each match is knocked out automatically.
-                  </span>
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  createMode === 'quick' ? 'btn-primary' : 'btn-secondary'
+                }`}
+                onClick={() => setCreateMode('quick')}
+              >
+                Quick Match (2 Teams)
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  createMode === 'tournament' ? 'btn-primary' : 'btn-secondary'
+                }`}
+                onClick={() => setCreateMode('tournament')}
+              >
+                Tournament
+              </button>
+            </div>
+
+            {createMode === 'quick' ? (
+              <>
+                <div className="row-2">
+                  <label className="field">
+                    <span>Match Title (Optional)</span>
+                    <input
+                      type="text"
+                      value={newTourName}
+                      onChange={(e) => setNewTourName(e.target.value)}
+                      placeholder="Friendly Match"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Players Per Team</span>
+                    <select
+                      value={newTourPlayersPerTeam}
+                      onChange={(e) => setNewTourPlayersPerTeam(Number(e.target.value))}
+                    >
+                      {PLAYER_COUNT_OPTIONS.map((n) => (
+                        <option key={n} value={n}>
+                          {n} Players
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
-              )}
+                <div className="row-3">
+                  <label className="field">
+                    <span>Format</span>
+                    <select
+                      value={newTourFormat}
+                      onChange={(e) => {
+                        const fmt = e.target.value as CricketFormat;
+                        setNewTourFormat(fmt);
+                        setNewTourOvers(FORMAT_OVERS[fmt]);
+                      }}
+                    >
+                      <option value="T10">T10 (10 Ov)</option>
+                      <option value="T20">T20 (20 Ov)</option>
+                      <option value="ODI">ODI (50 Ov)</option>
+                      <option value="CUSTOM">Custom</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Overs</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={newTourOvers}
+                      onChange={(e) => setNewTourOvers(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Venue</span>
+                    <input
+                      type="text"
+                      value={newTourVenue}
+                      onChange={(e) => setNewTourVenue(e.target.value)}
+                      placeholder="Ground name"
+                    />
+                  </label>
+                </div>
+                <p className="muted-note">
+                  Friendly 2-team quick match — no league/knockout bracket or points table required.
+                </p>
+              </>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Tournament Name</span>
+                  <input
+                    type="text"
+                    value={newTourName}
+                    onChange={(e) => setNewTourName(e.target.value)}
+                    placeholder="Enter tournament name..."
+                  />
+                </label>
+                <div className="row-2">
+                  <label className="field">
+                    <span>Tournament Type</span>
+                    <select
+                      value={newTourStructure}
+                      onChange={(e) => {
+                        const st = e.target.value as TournamentStructure;
+                        setNewTourStructure(st);
+                        if (st === 'knockout') {
+                          if (!KNOCKOUT_TEAM_COUNTS.includes(newTourMaxTeams)) {
+                            setNewTourMaxTeams(8);
+                          }
+                        } else {
+                          if (!LEAGUE_TEAM_COUNTS.includes(newTourMaxTeams)) {
+                            setNewTourMaxTeams(4);
+                          }
+                        }
+                      }}
+                    >
+                      <option value="league">League (Round Robin)</option>
+                      <option value="knockout">Knockout (Loser Eliminated)</option>
+                    </select>
+                  </label>
+                  {newTourStructure === 'league' ? (
+                    <label className="field">
+                      <span>Round Robin (Times)</span>
+                      <select
+                        value={newTourRoundRobin}
+                        onChange={(e) =>
+                          setNewTourRoundRobin(Number(e.target.value) as RoundRobinCount)
+                        }
+                      >
+                        <option value={1}>1 Time (Single)</option>
+                        <option value={2}>2 Times (Double)</option>
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="field" style={{ justifyContent: 'flex-end' }}>
+                      <span className="muted-note">
+                        Losing team in each match is knocked out automatically.
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div className="row-2">
+                  <label className="field">
+                    <span>Total Teams</span>
+                    <select
+                      value={newTourMaxTeams}
+                      onChange={(e) => setNewTourMaxTeams(Number(e.target.value))}
+                    >
+                      {(newTourStructure === 'knockout'
+                        ? KNOCKOUT_TEAM_COUNTS
+                        : LEAGUE_TEAM_COUNTS
+                      ).map((n) => (
+                        <option key={n} value={n}>
+                          {n} {n === 1 ? 'Team' : 'Teams'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Players Per Team</span>
+                    <select
+                      value={newTourPlayersPerTeam}
+                      onChange={(e) => setNewTourPlayersPerTeam(Number(e.target.value))}
+                    >
+                      {PLAYER_COUNT_OPTIONS.map((n) => (
+                        <option key={n} value={n}>
+                          {n} Players
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="row-3">
+                  <label className="field">
+                    <span>Format</span>
+                    <select
+                      value={newTourFormat}
+                      onChange={(e) => {
+                        const fmt = e.target.value as CricketFormat;
+                        setNewTourFormat(fmt);
+                        setNewTourOvers(FORMAT_OVERS[fmt]);
+                      }}
+                    >
+                      <option value="T10">T10 (10 Ov)</option>
+                      <option value="T20">T20 (20 Ov)</option>
+                      <option value="ODI">ODI (50 Ov)</option>
+                      <option value="CUSTOM">Custom</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Overs</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={newTourOvers}
+                      onChange={(e) => setNewTourOvers(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Venue</span>
+                    <input
+                      type="text"
+                      value={newTourVenue}
+                      onChange={(e) => setNewTourVenue(e.target.value)}
+                      placeholder="Ground name"
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+            <div className="field">
+              <span>Match Score HUD Theme (Used in Every Match)</span>
+              <div className="hud-theme-grid">
+                {HUD_THEME_OPTIONS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`hud-theme-pill ${
+                      newTourHudTheme === t.id ? 'hud-theme-pill-active' : ''
+                    }`}
+                    onClick={() => setNewTourHudTheme(t.id)}
+                  >
+                    <span
+                      className="hud-swatch"
+                      style={{
+                        background: t.bgPreview,
+                        borderColor: t.accentColor
+                      }}
+                    >
+                      <span className="hud-swatch-dot" style={{ background: t.accentColor }} />
+                    </span>
+                    <span className="hud-theme-label">{t.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="row-2">
-              <label className="field">
-                <span>Total Teams</span>
-                <select
-                  value={newTourMaxTeams}
-                  onChange={(e) => setNewTourMaxTeams(Number(e.target.value))}
-                >
-                  {(newTourStructure === 'knockout'
-                    ? KNOCKOUT_TEAM_COUNTS
-                    : LEAGUE_TEAM_COUNTS
-                  ).map((n) => (
-                    <option key={n} value={n}>
-                      {n} {n === 1 ? 'Team' : 'Teams'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Players Per Team</span>
-                <select
-                  value={newTourPlayersPerTeam}
-                  onChange={(e) => setNewTourPlayersPerTeam(Number(e.target.value))}
-                >
-                  {PLAYER_COUNT_OPTIONS.map((n) => (
-                    <option key={n} value={n}>
-                      {n} Players
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="row-3">
-              <label className="field">
-                <span>Format</span>
-                <select
-                  value={newTourFormat}
-                  onChange={(e) => {
-                    const fmt = e.target.value as CricketFormat;
-                    setNewTourFormat(fmt);
-                    setNewTourOvers(FORMAT_OVERS[fmt]);
-                  }}
-                >
-                  <option value="T10">T10 (10 Ov)</option>
-                  <option value="T20">T20 (20 Ov)</option>
-                  <option value="ODI">ODI (50 Ov)</option>
-                  <option value="CUSTOM">Custom</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Overs</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={90}
-                  value={newTourOvers}
-                  onChange={(e) => setNewTourOvers(Math.max(0, Number(e.target.value) || 0))}
-                />
-              </label>
-              <label className="field">
-                <span>Venue</span>
-                <input
-                  type="text"
-                  value={newTourVenue}
-                  onChange={(e) => setNewTourVenue(e.target.value)}
-                  placeholder="Ground name"
-                />
-              </label>
-            </div>
+            <label className="field">
+              <span>Score HUD Layout</span>
+              <select
+                value={newTourHudTemplate}
+                onChange={(e) => setNewTourHudTemplate(e.target.value as CricketTemplate)}
+              >
+                {HUD_TEMPLATE_OPTIONS.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               className="btn btn-primary btn-sm"
-              disabled={!newTourName.trim()}
+              disabled={createMode === 'tournament' && !newTourName.trim()}
               onClick={handleCreateTournament}
             >
-              <CheckCircle2 size={14} /> Create Tournament
+              <CheckCircle2 size={14} />{' '}
+              {createMode === 'quick' ? 'Create Quick Match' : 'Create Tournament'}
             </button>
           </div>
         ) : (
@@ -610,13 +780,17 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
             </div>
             <div className="row-2 mt-sm">
               <label className="field">
-                <span>Tournament Type</span>
+                <span>Match / Tournament Type</span>
                 <select
                   value={activeStructure}
                   onChange={(e) => {
                     const st = e.target.value as TournamentStructure;
                     const validCounts =
-                      st === 'knockout' ? KNOCKOUT_TEAM_COUNTS : LEAGUE_TEAM_COUNTS;
+                      st === 'friendly'
+                        ? [2]
+                        : st === 'knockout'
+                        ? KNOCKOUT_TEAM_COUNTS
+                        : LEAGUE_TEAM_COUNTS;
                     const nextMaxTeams = validCounts.includes(maxTeamsAllowed)
                       ? maxTeamsAllowed
                       : validCounts[0];
@@ -628,6 +802,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                     });
                   }}
                 >
+                  <option value="friendly">Quick Match (2 Teams)</option>
                   <option value="league">League (Round Robin)</option>
                   <option value="knockout">Knockout (Elimination)</option>
                 </select>
@@ -651,7 +826,9 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
               ) : (
                 <div className="field" style={{ justifyContent: 'flex-end' }}>
                   <span className="muted-note">
-                    {activeBracketTeams.length} active • {eliminatedSet.size} knocked out
+                    {activeStructure === 'friendly'
+                      ? 'Friendly 2-team quick match mode'
+                      : `${activeBracketTeams.length} active • ${eliminatedSet.size} knocked out`}
                   </span>
                 </div>
               )}
@@ -661,6 +838,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 <span>Total Teams Allowed</span>
                 <select
                   value={maxTeamsAllowed}
+                  disabled={activeStructure === 'friendly'}
                   onChange={(e) =>
                     onUpdateTournament({
                       ...activeTournament,
@@ -668,7 +846,9 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                     })
                   }
                 >
-                  {(activeStructure === 'knockout'
+                  {(activeStructure === 'friendly'
+                    ? [2]
+                    : activeStructure === 'knockout'
                     ? KNOCKOUT_TEAM_COUNTS
                     : LEAGUE_TEAM_COUNTS
                   ).map((n) => (
@@ -744,6 +924,54 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 />
               </label>
             </div>
+            <div className="field mt-sm">
+              <span>Tournament Match Score HUD Theme (Applies to All Matches)</span>
+              <div className="hud-theme-grid">
+                {HUD_THEME_OPTIONS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`hud-theme-pill ${
+                      (activeTournament.hudTheme || 'broadcast-dark') === t.id
+                        ? 'hud-theme-pill-active'
+                        : ''
+                    }`}
+                    onClick={() =>
+                      onUpdateTournament({ ...activeTournament, hudTheme: t.id })
+                    }
+                  >
+                    <span
+                      className="hud-swatch"
+                      style={{
+                        background: t.bgPreview,
+                        borderColor: t.accentColor
+                      }}
+                    >
+                      <span className="hud-swatch-dot" style={{ background: t.accentColor }} />
+                    </span>
+                    <span className="hud-theme-label">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="field mt-sm">
+              <span>Tournament HUD Layout</span>
+              <select
+                value={activeTournament.hudTemplate || 'tv-strip'}
+                onChange={(e) =>
+                  onUpdateTournament({
+                    ...activeTournament,
+                    hudTemplate: e.target.value as CricketTemplate
+                  })
+                }
+              >
+                {HUD_TEMPLATE_OPTIONS.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="row-between mt-sm">
               <span className="muted-note">{activeTournament.teams.length} teams registered</span>
               <div className="mini-btns">
@@ -1129,6 +1357,15 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
         <div className="card">
           <div className="card-header">
             <span><Edit3 size={14} /> Start / Load Match to Live Cam</span>
+            {onShowBreakHud && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={onShowBreakHud}
+              >
+                Show Break HUD
+              </button>
+            )}
           </div>
 
           {activeTournament.teams.length < 2 ? (
@@ -1136,9 +1373,21 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
               Add at least 2 teams in this tournament to start a match.
             </p>
           ) : activeStructure === 'knockout' && activeBracketTeams.length < 2 ? (
-            <p className="muted-note">
-              Only {activeBracketTeams.length} active team left in this Knockout tournament ({eliminatedSet.size} knocked out).
-            </p>
+            <div className="panel-stack">
+              <p className="muted-note">
+                Only {activeBracketTeams.length} active team left in this Knockout tournament ({eliminatedSet.size} knocked out).
+              </p>
+              {onShowBreakHud && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ width: '100%' }}
+                  onClick={onShowBreakHud}
+                >
+                  Switch to Break HUD
+                </button>
+              )}
+            </div>
           ) : (
             <>
               <div className="row-2">
@@ -1148,7 +1397,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                     value={matchTeamAId}
                     onChange={(e) => {
                       setMatchTeamAId(e.target.value);
-                      if (tossWinnerId !== e.target.value && tossWinnerId !== matchTeamBId) {
+                      if (tossWinnerId && tossWinnerId !== e.target.value && tossWinnerId !== matchTeamBId) {
                         setTossWinnerId(e.target.value);
                       }
                     }}
@@ -1185,6 +1434,7 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                 <label className="field">
                   <span>Toss Winner</span>
                   <select value={tossWinnerId} onChange={(e) => setTossWinnerId(e.target.value)}>
+                    <option value="">Toss Pending (Before Toss)</option>
                     {activeTournament.teams
                       .filter((t) => t.id === matchTeamAId || t.id === matchTeamBId)
                       .map((t) => (
@@ -1208,7 +1458,11 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
 
               <label className="field mt-sm">
                 <span>
-                  {activeStructure === 'knockout' ? 'Round / Stage' : 'Round / Match Type'}
+                  {activeStructure === 'friendly'
+                    ? 'Match Label'
+                    : activeStructure === 'knockout'
+                    ? 'Round / Stage'
+                    : 'Round / Match Type'}
                 </span>
                 <select
                   value={matchStage}
@@ -1393,11 +1647,14 @@ export const TournamentManagerPanel: React.FC<TournamentManagerPanelProps> = ({
                   style={{ width: '100%' }}
                   onClick={() =>
                     onPreviewUpcomingMatch({
+                      teamA: matchTeamAObj,
+                      teamB: matchTeamBObj,
                       teamAName: matchTeamAObj.name,
                       teamBName: matchTeamBObj.name,
                       matchStage,
                       maxOvers: matchOvers,
-                      tournamentName: activeTournament.name
+                      tournamentName: activeTournament.name,
+                      venue: activeTournament.venue
                     })
                   }
                 >
