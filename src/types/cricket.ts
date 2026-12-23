@@ -104,6 +104,53 @@ export interface BallEvent {
   extraByes?: number;
 }
 
+export type BatterHandedness = 'RHB' | 'LHB';
+export type LbwZone = 'outside-leg' | 'in-line' | 'outside-off';
+export type WicketsVerdict = 'hitting' | 'umpires-call' | 'missing';
+
+export interface VirtualBallClip {
+  id: string;
+  ballCode: string; // e.g. "0.4", "1.2"
+  inningsNumber: 1 | 2;
+  label: string; // '0', '1', 'W', 'NB', etc.
+  batterName: string;
+  bowlerName: string;
+  isNoBall: boolean;
+  capturedAt: number;
+  frameRate: number;
+  frames: string[]; // clean video JPEG data-URL frames
+}
+
+export interface LbwTrackingPoint {
+  x: number; // normalized 0..1 on video frame
+  y: number; // normalized 0..1 on video frame
+}
+
+export interface LbwReviewOverlay {
+  ballCode: string;
+  batterName: string;
+  bowlerName: string;
+  handedness: BatterHandedness;
+  isNoBall: boolean;
+  batInvolved: boolean;
+  shotOffered: boolean;
+  onFieldCall: 'out' | 'not-out';
+  pitchLine: LbwZone;
+  impactLine: LbwZone;
+  wicketsResult: WicketsVerdict;
+  wicketsDetail: string;
+  finalDecision: 'OUT' | 'NOT OUT';
+  reasonText: string;
+  pitchOffsetCm: number;
+  pitchDistFromStumpsM: number;
+  impactOffsetCm: number;
+  impactDistFromStumpsM: number;
+  impactHeightCm: number;
+  stumpArriveOffsetCm: number;
+  stumpArriveHeightCm: number;
+  startedAt: number;
+}
+
 export interface InningsState {
   battingTeamId: string;
   bowlingTeamId: string;
@@ -198,6 +245,7 @@ export interface OverlayConfig {
   breakHeading?: string;
   breakSubheading?: string;
   showSquadCard: 'none' | 'teamA' | 'teamB' | 'matchSummary';
+  activeLbw?: LbwReviewOverlay | null;
   activeBanner: {
     id: number;
     text: string;

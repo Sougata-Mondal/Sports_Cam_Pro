@@ -17,6 +17,7 @@ import {
   Sliders,
   Smartphone,
   Square,
+  Target,
   Trophy,
   Video
 } from 'lucide-react';
@@ -47,6 +48,7 @@ import { MyTournamentsSection } from './components/MyTournamentsSection';
 import { LoginPage } from './components/LoginPage';
 import { RemoteScorerPage } from './components/RemoteScorerPage';
 import { ViewerPage } from './components/ViewerPage';
+import { LbwDetectionModal } from './components/LbwDetectionModal';
 import { SyncedStudioPayload, useStudioSync } from './hooks/useStudioSync';
 import { usePwaInstall } from './hooks/usePwaInstall';
 
@@ -255,6 +257,7 @@ const CricketBroadcastStudio: React.FC<{
   const [activeTab, setActiveTab] = useState<StudioTab>('tournament');
   const [activeView, setActiveView] = useState<AppView>('studio');
   const [showHotkeys, setShowHotkeys] = useState(false);
+  const [showLbwModal, setShowLbwModal] = useState(false);
   const [isWideStage, setIsWideStage] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [dbMode, setDbMode] = useState<'postgres' | 'local-file' | 'offline'>('offline');
@@ -469,6 +472,7 @@ const CricketBroadcastStudio: React.FC<{
     isRecording,
     recordingSeconds,
     clips,
+    ballClips,
     scoreboardBoundsRef,
     startCamera,
     startScreenShare,
@@ -477,6 +481,8 @@ const CricketBroadcastStudio: React.FC<{
     startRecording,
     stopRecording,
     deleteClip,
+    captureVirtualBallClip,
+    removeLastVirtualBallClip,
     getOutputStream,
     triggerSfx
   } = useCameraRecorder(
@@ -608,6 +614,19 @@ const CricketBroadcastStudio: React.FC<{
         match.innings.wickets + (isWicket ? 1 : 0)
       );
       const nextTeamLegalBalls = match.innings.legalBalls + 1;
+      const strikerPlayer = batTeam.players.find((p) => p.id === match.innings.strikerId);
+      const bowlerPlayer = bowlTeam.players.find((p) => p.id === match.innings.bowlerId);
+      const overIdx = Math.floor((nextTeamLegalBalls - 1) / 6);
+      const ballInOver = ((nextTeamLegalBalls - 1) % 6) + 1;
+      captureVirtualBallClip({
+        ballCode: `${overIdx}.${ballInOver}`,
+        inningsNumber: match.inningsNumber,
+        label: isWicket ? 'W' : String(runs),
+        batterName: strikerPlayer?.name || 'Batter',
+        bowlerName: bowlerPlayer?.name || 'Bowler',
+        isNoBall: false
+      });
+
       const autoResult = evaluateSecondInningsResult({
         inningsNumber: match.inningsNumber,
         targetRuns: match.targetRuns,
@@ -736,7 +755,7 @@ const CricketBroadcastStudio: React.FC<{
         triggerBanner('FOUR RUNS!', 'Crisp boundary!', '#0284c7', 'scorecard-swipe');
       }
     },
-    [match, batTeam, bowlTeam, triggerBanner]
+    [match, batTeam, bowlTeam, triggerBanner, captureVirtualBallClip]
   );
 
   // Keyboard shortcuts
@@ -925,6 +944,7 @@ const CricketBroadcastStudio: React.FC<{
     setOverlay((prev) => ({
       ...prev,
       hudMode: 'auto',
+      activeLbw: null,
       breakHeading: 'MATCH RESULT',
       breakSubheading: stageAndTeams
     }));
@@ -1142,6 +1162,21 @@ const CricketBroadcastStudio: React.FC<{
                   <button className="btn btn-primary btn-xs" onClick={() => quickBall(4)}>4</button>
                   <button className="btn btn-primary btn-xs" onClick={() => quickBall(6)}>6</button>
                   <button className="btn btn-danger btn-xs" onClick={() => quickBall(0, true)}>OUT</button>
+                  <button
+                    className="btn btn-secondary btn-xs"
+                    onClick={() => setShowLbwModal(true)}
+                    title="Open DRS LBW Detection"
+                  >
+                    <Target size={12} /> LBW
+                  </button>
+                  {overlay.activeLbw && (
+                    <button
+                      className="btn btn-danger btn-xs"
+                      onClick={() => setOverlay((p) => ({ ...p, activeLbw: null }))}
+                    >
+                      Hide LBW
+                    </button>
+                  )}
                 </div>
               </>
             ) : (
@@ -1284,6 +1319,10 @@ const CricketBroadcastStudio: React.FC<{
                 onUpdateMatch={updateActiveMatch}
                 onFinishMatch={handleFinishMatch}
                 onGoToTeams={() => setActiveTab('tournament')}
+                onBallRecorded={captureVirtualBallClip}
+                onBallUndone={removeLastVirtualBallClip}
+                onOpenLbwDetection={() => setShowLbwModal(true)}
+                ballClipsCount={ballClips.length}
                 onTriggerBanner={triggerBanner}
                 onTriggerSfx={triggerSfx}
               />
@@ -1357,6 +1396,21 @@ const CricketBroadcastStudio: React.FC<{
           }}
         />
       )}
+
+      <LbwDetectionModal
+        isOpen={showLbwModal}
+        onClose={() => setShowLbwModal(false)}
+        ballClips={ballClips}
+        activeLbw={overlay.activeLbw}
+        defaultBatterName={
+          batTeam?.players.find((p) => p.id === match?.innings.strikerId)?.name || 'Batter'
+        }
+        defaultBowlerName={
+          bowlTeam?.players.find((p) => p.id === match?.innings.bowlerId)?.name || 'Bowler'
+        }
+        onShowOnScreen={(lbw) => setOverlay((p) => ({ ...p, activeLbw: lbw }))}
+        onClearFromScreen={() => setOverlay((p) => ({ ...p, activeLbw: null }))}
+      />
     </div>
   );
 };

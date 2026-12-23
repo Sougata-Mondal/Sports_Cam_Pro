@@ -1750,3 +1750,150 @@ input[type='range'] {
   border-color: rgba(249, 115, 22, 0.6);
   background: rgba(249, 115, 22, 0.14);
 }
+
+/* LBW Detection / DRS Modal */
+.lbw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: rgba(2, 5, 14, 0.86);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.lbw-modal {
+  width: 100%;
+  max-width: 1120px;
+  max-height: 92vh;
+  background: var(--bg-panel);
+  border: 1px solid rgba(249, 115, 22, 0.5);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.lbw-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #040916;
+  border-bottom: 1px solid var(--border);
+}
+
+.lbw-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lbw-modal-title h2 {
+  margin: 0;
+  font-family: 'Oswald', sans-serif;
+  font-size: 18px;
+  color: #ffffff;
+}
+
+.lbw-modal-title p {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.lbw-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lbw-modal-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.lbw-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lbw-clip-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #03060d;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: crosshair;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lbw-clip-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+}
+
+.lbw-clip-empty {
+  padding: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lbw-cal-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lbw-cal-legend {
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(3, 6, 15, 0.78);
+  padding: 3px 8px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.lbw-player-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lbw-preview-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 860 / 376;
+  border-radius: 8px;
+  display: block;
+  background: #040814;
+}
+
+@media (max-width: 900px) {
+  .lbw-modal-body {
+    grid-template-columns: 1fr;
+  }
+}

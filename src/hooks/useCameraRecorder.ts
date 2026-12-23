@@ -5,7 +5,8 @@ import {
   CricketTeam,
   OverlayConfig,
   RecordedClip,
-  ScoreboardVisualConfig
+  ScoreboardVisualConfig,
+  VirtualBallClip
 } from '../types/cricket';
 import {
   drawCricketDemoPitch,
@@ -71,6 +72,7 @@ export function useCameraRecorder(
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [clips, setClips] = useState<RecordedClip[]>([]);
+  const [ballClips, setBallClips] = useState<VirtualBallClip[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElemRef = useRef<HTMLVideoElement | null>(null);
@@ -84,6 +86,9 @@ export function useCameraRecorder(
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordingStartRef = useRef<number>(0);
   const scoreboardBoundsRef = useRef<ScoreboardBounds | null>(null);
+  const ringCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frameRingRef = useRef<string[]>([]);
+  const lastRingCaptureRef = useRef<number>(0);
 
   const matchRef = useRef(match);
   const teamARef = useRef(teamA);
@@ -392,6 +397,31 @@ export function useCameraRecorder(
       }
       ctx.restore();
 
+      // Sample clean video frames into rolling 4s virtual ring buffer (~12 FPS) for LBW replay
+      if (nowMs - lastRingCaptureRef.current >= 84) {
+        lastRingCaptureRef.current = nowMs;
+        if (!ringCanvasRef.current) {
+          const rc = document.createElement('canvas');
+          rc.width = 480;
+          rc.height = 270;
+          ringCanvasRef.current = rc;
+        }
+        const rctx = ringCanvasRef.current.getContext('2d');
+        if (rctx) {
+          rctx.drawImage(canvas, 0, 0, 480, 270);
+          try {
+            const frameUrl = ringCanvasRef.current.toDataURL('image/jpeg', 0.62);
+            const ring = frameRingRef.current;
+            ring.push(frameUrl);
+            if (ring.length > 48) {
+              ring.shift();
+            }
+          } catch {
+            // ignore tainted canvas errors
+          }
+        }
+      }
+
       scoreboardBoundsRef.current = renderCricketOverlay(
         ctx,
         w,
@@ -524,6 +554,37 @@ export function useCameraRecorder(
     [ensureAudioPipeline]
   );
 
+  const captureVirtualBallClip = useCallback(
+    (meta: {
+      ballCode: string;
+      inningsNumber: 1 | 2;
+      label: string;
+      batterName: string;
+      bowlerName: string;
+      isNoBall: boolean;
+    }) => {
+      const frames = frameRingRef.current.slice();
+      const clip: VirtualBallClip = {
+        id: `bclip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ballCode: meta.ballCode,
+        inningsNumber: meta.inningsNumber,
+        label: meta.label,
+        batterName: meta.batterName,
+        bowlerName: meta.bowlerName,
+        isNoBall: meta.isNoBall,
+        capturedAt: Date.now(),
+        frameRate: 12,
+        frames
+      };
+      setBallClips((prev) => [clip, ...prev].slice(0, 18));
+    },
+    []
+  );
+
+  const removeLastVirtualBallClip = useCallback(() => {
+    setBallClips((prev) => prev.slice(1));
+  }, []);
+
   return {
     canvasRef,
     settings,
@@ -536,6 +597,7 @@ export function useCameraRecorder(
     isRecording,
     recordingSeconds,
     clips,
+    ballClips,
     scoreboardBoundsRef,
     startCamera,
     startScreenShare,
@@ -544,6 +606,8 @@ export function useCameraRecorder(
     startRecording,
     stopRecording,
     deleteClip,
+    captureVirtualBallClip,
+    removeLastVirtualBallClip,
     getOutputStream,
     triggerSfx
   };

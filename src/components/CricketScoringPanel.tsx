@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Play,
   RotateCcw,
+  Target,
   Undo2
 } from 'lucide-react';
 import {
@@ -32,6 +33,17 @@ interface CricketScoringPanelProps {
   onUpdateMatch: (updater: (prev: CricketMatchState) => CricketMatchState) => void;
   onFinishMatch: (winnerTeamId: string | undefined, resultText: string) => void;
   onGoToTeams: () => void;
+  onBallRecorded?: (meta: {
+    ballCode: string;
+    inningsNumber: 1 | 2;
+    label: string;
+    batterName: string;
+    bowlerName: string;
+    isNoBall: boolean;
+  }) => void;
+  onBallUndone?: () => void;
+  onOpenLbwDetection?: () => void;
+  ballClipsCount?: number;
   onTriggerBanner: (
     text: string,
     subtext: string,
@@ -39,6 +51,18 @@ interface CricketScoringPanelProps {
     variant?: 'scorecard-swipe' | 'top'
   ) => void;
   onTriggerSfx: (cue: SoundCue) => void;
+}
+
+function formatBallNotation(prevLegalBalls: number, isLegalBall: boolean, label: string): string {
+  if (isLegalBall) {
+    const after = prevLegalBalls + 1;
+    const over = Math.floor((after - 1) / 6);
+    const ball = ((after - 1) % 6) + 1;
+    return `${over}.${ball}`;
+  }
+  const over = Math.floor(prevLegalBalls / 6);
+  const ball = (prevLegalBalls % 6) + 1;
+  return `${over}.${ball} ${label}`;
 }
 
 export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
@@ -50,6 +74,10 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
   onUpdateMatch,
   onFinishMatch,
   onGoToTeams,
+  onBallRecorded,
+  onBallUndone,
+  onOpenLbwDetection,
+  ballClipsCount = 0,
   onTriggerBanner,
   onTriggerSfx
 }) => {
@@ -99,8 +127,19 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
     const wasSix = opts.runsToBatter === 6;
 
     const strikerPlayer = batTeam.players.find((p) => p.id === match.innings.strikerId);
+    const bowlerPlayer = bowlTeam.players.find((p) => p.id === match.innings.bowlerId);
     const prevBatterRuns = match.innings.batterStats[match.innings.strikerId]?.runs ?? 0;
     const nextBatterRuns = prevBatterRuns + opts.runsToBatter;
+
+    const ballCode = formatBallNotation(match.innings.legalBalls, opts.isLegalBall, opts.label);
+    onBallRecorded?.({
+      ballCode,
+      inningsNumber: match.inningsNumber,
+      label: opts.label,
+      batterName: strikerPlayer?.name || 'Batter',
+      bowlerName: bowlerPlayer?.name || 'Bowler',
+      isNoBall: opts.extraType === 'noball'
+    });
 
     const nextTeamRuns = match.innings.runs + opts.runsToTeam;
     const nextTeamWickets = Math.min(
@@ -378,6 +417,7 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       };
     });
     setOverlay((p) => (p.activeBanner ? { ...p, activeBanner: null } : p));
+    onBallUndone?.();
   };
 
   const startSecondInnings = () => {
@@ -711,13 +751,25 @@ export const CricketScoringPanel: React.FC<CricketScoringPanelProps> = ({
       <div className="card">
         <div className="card-header">
           <span>Ball-by-Ball Scoring</span>
-          <button
-            className="btn btn-ghost btn-xs"
-            disabled={match.innings.history.length === 0}
-            onClick={undoLastBall}
-          >
-            <Undo2 size={12} /> Undo Ball
-          </button>
+          <div className="header-actions">
+            {onOpenLbwDetection && (
+              <button
+                type="button"
+                className="btn btn-primary btn-xs"
+                onClick={onOpenLbwDetection}
+                title="Open DRS LBW Ball Tracking Detection"
+              >
+                <Target size={12} /> LBW Detection{ballClipsCount > 0 ? ` (${ballClipsCount})` : ''}
+              </button>
+            )}
+            <button
+              className="btn btn-ghost btn-xs"
+              disabled={match.innings.history.length === 0}
+              onClick={undoLastBall}
+            >
+              <Undo2 size={12} /> Undo Ball
+            </button>
+          </div>
         </div>
 
         <div className="ball-grid">
